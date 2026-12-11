@@ -1,0 +1,50 @@
+# Engine ↔ UI local API
+
+The UI talks to `edgecross-engine` over a local connection. Nothing is exposed
+on the network.
+
+## Transport
+
+| OS | Endpoint | Protection |
+|----|----------|------------|
+| Windows | Named pipe `\\.\pipe\edgecross-engine-<user>` | `PIPE_REJECT_REMOTE_CLIENTS`; access list allows only the current user and SYSTEM; `FILE_FLAG_FIRST_PIPE_INSTANCE` stops a second engine from taking the name |
+| Linux | Unix socket `$XDG_RUNTIME_DIR/edgecross/engine.sock` (fallback `/tmp/edgecross-<uid>/engine.sock`) | Directory must be owned by the user with mode `0700`; socket is `0600`; an `flock`ed `engine.lock` guarantees a single engine |
+
+`<user>` is the Windows user name with every character except ASCII letters,
+digits, `.`, `_` and `-` replaced by `_` (one `_` per UTF-16 code unit).
+
+The rule is implemented twice and must stay identical:
+`engine/ipc/src/endpoint.cpp` and `ui/src/main/endpoint.ts`. Both have the same
+test cases.
+
+Both sides accept an override for development and tests:
+`edgecross-engine --endpoint <path>` and `EDGECROSS_ENDPOINT=<path>` for the UI.
+
+## Protocol
+
+Newline-delimited [JSON-RPC 2.0](https://www.jsonrpc.org/specification): one
+JSON object per line, UTF-8. Requests longer than 1 MiB close the connection.
+
+### `engine.status`
+
+```json
+→ {"jsonrpc":"2.0","id":1,"method":"engine.status"}
+← {"jsonrpc":"2.0","id":1,"result":{"version":"0.0.1","state":"running"}}
+```
+
+The UI polls this every 2 seconds. No answer within 2 seconds, or a closed
+connection, shows **Engine not running**.
+
+### Errors
+
+Standard JSON-RPC codes: `-32700` parse error, `-32600` invalid request,
+`-32601` method not found, `-32602` invalid params, `-32603` internal error.
+
+## Engine exit codes
+
+| Code | Meaning |
+|------|---------|
+| 0 | Stopped normally (Ctrl+C, SIGINT, SIGTERM) |
+| 1 | Error |
+| 2 | Another engine already owns the endpoint |
+| 64 | Bad command-line arguments |
