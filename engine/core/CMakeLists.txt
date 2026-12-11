@@ -3,7 +3,9 @@
 add_library(edgecross_core
   src/json_rpc.cpp
   src/ipc_session.cpp
-  src/line_buffer.cpp)
+  src/line_buffer.cpp
+  src/input.cpp
+  src/inject_test.cpp)
 add_library(edgecross::core ALIAS edgecross_core)
 
 target_include_directories(edgecross_core PUBLIC include)
@@ -15,7 +17,9 @@ if(EDGECROSS_BUILD_TESTS)
   add_executable(edgecross_core_tests
     tests/line_buffer_test.cpp
     tests/json_rpc_test.cpp
-    tests/ipc_session_test.cpp)
+    tests/ipc_session_test.cpp
+    tests/input_test.cpp
+    tests/inject_test_test.cpp)
   target_link_libraries(edgecross_core_tests
     PRIVATE edgecross::core GTest::gtest_main edgecross_warnings)
   gtest_discover_tests(edgecross_core_tests)
