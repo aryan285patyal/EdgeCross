@@ -3,6 +3,7 @@
 #include <gtest/gtest.h>
 
 #include <chrono>
+#include <filesystem>
 #include <future>
 #include <string>
 
@@ -20,20 +21,39 @@ using edgecross::ipc::Server;
 
 namespace {
 
-std::string test_endpoint(const char* name) {
-    const auto id = std::to_string(EDGECROSS_GETPID()) + "-" + name;
+// A unique endpoint for one test. On Linux its directory is removed afterwards.
+class TestEndpoint {
+public:
+    explicit TestEndpoint(const char* name) {
+        const auto id = std::to_string(EDGECROSS_GETPID()) + "-" + name;
 #ifdef _WIN32
-    return R"(\\.\pipe\edgecross-test-)" + id;
+        path_ = R"(\\.\pipe\edgecross-test-)" + id;
 #else
-    return "/tmp/edgecross-test-" + id + "/engine.sock";
+        directory_ = std::filesystem::temp_directory_path() / ("edgecross-test-" + id);
+        path_ = (directory_ / "engine.sock").string();
 #endif
-}
+    }
+    ~TestEndpoint() {
+        if (!directory_.empty()) {
+            std::error_code ignored;
+            std::filesystem::remove_all(directory_, ignored);
+        }
+    }
+    TestEndpoint(const TestEndpoint&) = delete;
+    TestEndpoint& operator=(const TestEndpoint&) = delete;
+
+    operator const std::string&() const { return path_; }
+
+private:
+    std::string path_;
+    std::filesystem::path directory_;
+};
 
 }  // namespace
 
 TEST(Server, SecondServerOnTheSameEndpointIsRejected) {
     JsonRpcDispatcher dispatcher;
-    const auto endpoint = test_endpoint("dup");
+    const TestEndpoint endpoint("dup");
     Server first(endpoint, dispatcher);
     first.listen();
     Server second(endpoint, dispatcher);
@@ -42,7 +62,7 @@ TEST(Server, SecondServerOnTheSameEndpointIsRejected) {
 
 TEST(Server, EndpointIsFreeAgainAfterTheServerIsDestroyed) {
     JsonRpcDispatcher dispatcher;
-    const auto endpoint = test_endpoint("reuse");
+    const TestEndpoint endpoint("reuse");
     {
         Server first(endpoint, dispatcher);
         first.listen();
@@ -53,7 +73,8 @@ TEST(Server, EndpointIsFreeAgainAfterTheServerIsDestroyed) {
 
 TEST(Server, StopMakesRunReturn) {
     JsonRpcDispatcher dispatcher;
-    Server server(test_endpoint("stop"), dispatcher);
+    const TestEndpoint endpoint("stop");
+    Server server(endpoint, dispatcher);
     server.listen();
     auto running = std::async(std::launch::async, [&] { server.run(); });
     server.stop();
@@ -62,7 +83,8 @@ TEST(Server, StopMakesRunReturn) {
 
 TEST(Server, StopBeforeRunStillReturns) {
     JsonRpcDispatcher dispatcher;
-    Server server(test_endpoint("early-stop"), dispatcher);
+    const TestEndpoint endpoint("early-stop");
+    Server server(endpoint, dispatcher);
     server.listen();
     server.stop();
     auto running = std::async(std::launch::async, [&] { server.run(); });

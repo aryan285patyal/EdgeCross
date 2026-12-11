@@ -20,6 +20,17 @@ test cases.
 Both sides accept an override for development and tests:
 `edgecross-engine --endpoint <path>` and `EDGECROSS_ENDPOINT=<path>` for the UI.
 
+### Known limitation: shared Windows machines
+
+Windows pipe names are global, and the name contains the user name, which is
+not secret. On a PC with several signed-in users, another user could create
+`\\.\pipe\edgecross-engine-<you>` first. Your engine would then refuse to
+start ("already running"), and your UI would connect to their pipe. Before the
+local API carries anything sensitive (pairing codes, settings), the UI must
+check that the pipe's server process runs as the same user
+(`GetNamedPipeServerProcessId` + token SID). Linux is not affected: the socket
+lives in a directory only you can access.
+
 ## Protocol
 
 Newline-delimited [JSON-RPC 2.0](https://www.jsonrpc.org/specification): one

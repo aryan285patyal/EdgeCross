@@ -17,17 +17,16 @@
 #include <sys/un.h>
 #include <unistd.h>
 
-#include <atomic>
 #include <cerrno>
+#include <chrono>
 #include <cstring>
-#include <list>
 #include <memory>
-#include <mutex>
 #include <string>
 #include <system_error>
 #include <thread>
 #include <utility>
 
+#include "client_threads.hpp"
 #include "edgecross/core/ipc_session.hpp"
 
 namespace edgecross::ipc {
@@ -93,6 +92,31 @@ void prepare_private_directory(const std::string& directory) {
     }
 }
 
+// A non-blocking pipe used to wake poll(). notify() is async-signal-safe.
+class WakePipe {
+public:
+    WakePipe() {
+        int fds[2];
+        if (::pipe2(fds, O_CLOEXEC | O_NONBLOCK) != 0) throw_errno("pipe2");
+        read_ = Fd(fds[0]);
+        write_ = Fd(fds[1]);
+    }
+    void notify() const noexcept {
+        const char byte = 1;
+        [[maybe_unused]] const ssize_t ignored = ::write(write_.get(), &byte, 1);
+    }
+    void drain() const noexcept {
+        char buffer[64];
+        while (::read(read_.get(), buffer, sizeof(buffer)) > 0) {
+        }
+    }
+    [[nodiscard]] int read_fd() const noexcept { return read_.get(); }
+
+private:
+    Fd read_;
+    Fd write_;
+};
+
 bool write_all(int fd, const std::string& data) {
     std::size_t offset = 0;
     while (offset < data.size()) {
@@ -109,20 +133,12 @@ bool write_all(int fd, const std::string& data) {
 }  // namespace
 
 struct Server::Impl {
-    struct Client {
-        Fd socket;
-        std::thread thread;
-        std::shared_ptr<std::atomic<bool>> done = std::make_shared<std::atomic<bool>>(false);
-    };
-
     Impl(std::string endpoint_in, const core::JsonRpcDispatcher& dispatcher_in)
-        : endpoint(std::move(endpoint_in)), dispatcher(dispatcher_in) {
-        int fds[2];
-        if (::pipe2(fds, O_CLOEXEC | O_NONBLOCK) != 0) throw_errno("pipe2");
-        stop_read = Fd(fds[0]);
-        stop_write = Fd(fds[1]);
-    }
+        : endpoint(std::move(endpoint_in)),
+          dispatcher(dispatcher_in),
+          clients([this] { client_finished.notify(); }) {}
 
+    // Serves one client until it disconnects, misbehaves or the server stops.
     void serve(int socket) {
         core::IpcSession session(dispatcher);
         char buffer[4096];
@@ -138,31 +154,16 @@ struct Server::Impl {
         }
     }
 
-    void start_client(Fd socket) {
-        std::lock_guard lock(clients_mutex);
-        auto& client = clients.emplace_back();
-        client.socket = std::move(socket);
-        client.thread = std::thread([this, raw = client.socket.get(), done = client.done] {
-            serve(raw);
-            done->store(true);
-        });
-    }
-
-    void reap_finished_clients() {
-        std::lock_guard lock(clients_mutex);
-        clients.remove_if([](Client& client) {
-            if (!client.done->load()) return false;
-            client.thread.join();
-            return true;  // ~Client closes the socket
-        });
-    }
-
-    void close_all_clients() {
-        std::lock_guard lock(clients_mutex);
-        // shutdown() wakes a blocked read() without freeing the descriptor.
-        for (auto& client : clients) ::shutdown(client.socket.get(), SHUT_RDWR);
-        for (auto& client : clients) client.thread.join();
-        clients.clear();
+    void accept_client() {
+        Fd client(::accept4(listen_socket.get(), nullptr, nullptr, SOCK_CLOEXEC));
+        if (client.valid()) {
+            clients.start(std::move(client), [this](const Fd& socket) { serve(socket.get()); });
+            return;
+        }
+        // Out of descriptors or memory: back off instead of spinning on poll().
+        if (errno == EMFILE || errno == ENFILE || errno == ENOBUFS || errno == ENOMEM) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        }
     }
 
     void release_endpoint() {
@@ -177,19 +178,20 @@ struct Server::Impl {
     const core::JsonRpcDispatcher& dispatcher;
     Fd lock_file;
     Fd listen_socket;
-    Fd stop_read;
-    Fd stop_write;
-
-    std::mutex clients_mutex;
-    std::list<Client> clients;
+    WakePipe stop_requested;
+    WakePipe client_finished;  // a client thread ended, so its socket should be closed
+    detail::ClientThreads<Fd> clients;
 };
+
+// shutdown() wakes a client blocked in read() without freeing its descriptor.
+constexpr auto wake_client = [](const Fd& socket) { ::shutdown(socket.get(), SHUT_RDWR); };
 
 Server::Server(std::string endpoint, const core::JsonRpcDispatcher& dispatcher)
     : impl_(std::make_unique<Impl>(std::move(endpoint), dispatcher)) {}
 
 Server::~Server() {
     stop();
-    impl_->close_all_clients();
+    impl_->clients.close_all(wake_client);
     impl_->release_endpoint();
 }
 
@@ -243,31 +245,29 @@ void Server::listen() {
     impl.listen_socket = std::move(socket);
 }
 
-void Server::stop() noexcept {
-    // write() is async-signal-safe; the pipe is non-blocking so this never hangs.
-    const char byte = 1;
-    [[maybe_unused]] const ssize_t ignored = ::write(impl_->stop_write.get(), &byte, 1);
-}
+void Server::stop() noexcept { impl_->stop_requested.notify(); }
 
 void Server::run() {
     auto& impl = *impl_;
     if (!impl.listen_socket.valid()) throw std::logic_error("Server::run() called before listen()");
 
     for (;;) {
-        pollfd fds[] = {{impl.listen_socket.get(), POLLIN, 0}, {impl.stop_read.get(), POLLIN, 0}};
-        if (::poll(fds, 2, -1) < 0) {
+        pollfd fds[] = {{impl.listen_socket.get(), POLLIN, 0},
+                        {impl.stop_requested.read_fd(), POLLIN, 0},
+                        {impl.client_finished.read_fd(), POLLIN, 0}};
+        if (::poll(fds, 3, -1) < 0) {
             if (errno == EINTR) continue;
             throw_errno("poll");
         }
         if (fds[1].revents != 0) break;
-        if (fds[0].revents & POLLIN) {
-            Fd client(::accept4(impl.listen_socket.get(), nullptr, nullptr, SOCK_CLOEXEC));
-            if (client.valid()) impl.start_client(std::move(client));
+        if (fds[2].revents != 0) {
+            impl.client_finished.drain();
+            impl.clients.reap();
         }
-        impl.reap_finished_clients();
+        if (fds[0].revents & POLLIN) impl.accept_client();
     }
 
-    impl.close_all_clients();
+    impl.clients.close_all(wake_client);
 }
 
 }  // namespace edgecross::ipc

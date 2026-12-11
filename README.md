@@ -55,6 +55,18 @@ npm run typecheck
 With the engine running, the window shows **Engine connected** and the engine
 version; without it, **Engine not running**.
 
+**Ubuntu 24.04+ (development only):** Ubuntu restricts the user namespaces
+Electron's sandbox uses, so the Electron binary in `node_modules` may refuse to
+start. Give its sandbox helper the permissions it expects (once per
+`npm install`):
+
+```sh
+sudo chown root:root node_modules/electron/dist/chrome-sandbox
+sudo chmod 4755 node_modules/electron/dist/chrome-sandbox
+```
+
+Avoid `--no-sandbox` outside of CI. The `.deb` package will set this up for you.
+
 Engine + UI tests together (after building both):
 
 ```sh

@@ -1,7 +1,5 @@
 // edgecross-engine: the background program that will capture, send and inject
 // input. For now it only serves the local API the UI talks to.
-#include <atomic>
-#include <cstring>
 #include <exception>
 #include <iostream>
 #include <string>
@@ -9,8 +7,14 @@
 
 #ifdef _WIN32
 #include <windows.h>
+
+#include <mutex>
 #else
-#include <csignal>
+#include <pthread.h>
+#include <signal.h>
+#include <unistd.h>
+
+#include <thread>
 #endif
 
 #include "edgecross/core/json_rpc.hpp"
@@ -26,24 +30,74 @@ constexpr int exit_error = 1;
 constexpr int exit_already_running = 2;
 constexpr int exit_usage = 64;
 
-std::atomic<edgecross::ipc::Server*> g_server{nullptr};
+// Calls server.stop() on Ctrl+C / console close (Windows) or SIGINT / SIGTERM
+// (Linux) while it exists. Destroy it before the server: afterwards no stop
+// request can reach the server.
+class StopOnSignal {
+public:
+    explicit StopOnSignal(edgecross::ipc::Server& server);
+    ~StopOnSignal();
+    StopOnSignal(const StopOnSignal&) = delete;
+    StopOnSignal& operator=(const StopOnSignal&) = delete;
+
+private:
+#ifndef _WIN32
+    std::thread waiter_;
+#endif
+};
 
 #ifdef _WIN32
+// The console handler runs on its own thread, so it takes the lock before
+// touching the server; the destructor clears the pointer under the same lock.
+std::mutex g_server_mutex;
+edgecross::ipc::Server* g_server = nullptr;
+
 BOOL WINAPI on_console_event(DWORD) {
-    if (auto* server = g_server.load()) server->stop();
+    std::lock_guard lock(g_server_mutex);
+    if (g_server) g_server->stop();
     return TRUE;
 }
-void install_stop_handlers() { SetConsoleCtrlHandler(on_console_event, TRUE); }
-#else
-void on_signal(int) {
-    if (auto* server = g_server.load()) server->stop();
+
+StopOnSignal::StopOnSignal(edgecross::ipc::Server& server) {
+    {
+        std::lock_guard lock(g_server_mutex);
+        g_server = &server;
+    }
+    SetConsoleCtrlHandler(on_console_event, TRUE);
 }
-void install_stop_handlers() {
-    struct sigaction action {};
-    action.sa_handler = on_signal;
-    sigemptyset(&action.sa_mask);
-    sigaction(SIGINT, &action, nullptr);
-    sigaction(SIGTERM, &action, nullptr);
+
+StopOnSignal::~StopOnSignal() {
+    SetConsoleCtrlHandler(on_console_event, FALSE);
+    std::lock_guard lock(g_server_mutex);
+    g_server = nullptr;
+}
+#else
+// SIGINT/SIGTERM are blocked in every thread and consumed by one thread with
+// sigwait(), so no code runs inside a signal handler. Construct this before
+// the server starts any threads: they inherit the blocked mask.
+sigset_t stop_signals() {
+    sigset_t set;
+    sigemptyset(&set);
+    sigaddset(&set, SIGINT);
+    sigaddset(&set, SIGTERM);
+    return set;
+}
+
+StopOnSignal::StopOnSignal(edgecross::ipc::Server& server) {
+    const sigset_t set = stop_signals();
+    pthread_sigmask(SIG_BLOCK, &set, nullptr);
+    waiter_ = std::thread([&server, set] {
+        int signal = 0;
+        sigwait(&set, &signal);
+        server.stop();
+    });
+}
+
+StopOnSignal::~StopOnSignal() {
+    // If no signal arrived, send one so the waiter returns; it is blocked
+    // everywhere, so only the waiter receives it.
+    pthread_kill(waiter_.native_handle(), SIGTERM);
+    waiter_.join();
 }
 #endif
 
@@ -86,24 +140,18 @@ int main(int argc, char** argv) {
     try {
         edgecross::ipc::Server server(endpoint, dispatcher);
         server.listen();
-
-        g_server.store(&server);
-        install_stop_handlers();
+        const StopOnSignal stop_on_signal(server);  // destroyed before `server`
 
         // The UI's integration tests wait for this exact line.
         std::cout << "EdgeCross engine " << EDGECROSS_VERSION << " listening on " << endpoint
                   << std::endl;
         server.run();
-        g_server.store(nullptr);
-
         std::cout << "EdgeCross engine stopped" << std::endl;
         return exit_ok;
     } catch (const edgecross::ipc::AlreadyRunning& error) {
-        g_server.store(nullptr);
         std::cerr << "edgecross-engine: " << error.what() << std::endl;
         return exit_already_running;
     } catch (const std::exception& error) {
-        g_server.store(nullptr);
         std::cerr << "edgecross-engine: " << error.what() << std::endl;
         return exit_error;
     }

@@ -118,7 +118,7 @@ export class EngineClient extends EventEmitter<{ status: [EngineStatus] }> {
     }
   }
 
-  private request(method: string, params?: unknown): Promise<unknown> {
+  private request(method: string): Promise<unknown> {
     const socket = this.socket
     if (!socket) return Promise.reject(new Error('not connected'))
     const id = this.nextId++
@@ -128,7 +128,7 @@ export class EngineClient extends EventEmitter<{ status: [EngineStatus] }> {
         reject(new Error(`engine did not answer ${method} within ${this.requestTimeoutMs} ms`))
       }, this.requestTimeoutMs)
       this.pending.set(id, { resolve, reject, timer })
-      socket.write(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n')
+      socket.write(JSON.stringify({ jsonrpc: '2.0', id, method }) + '\n')
     })
   }
 

@@ -5,6 +5,7 @@
 import { type ChildProcess, spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { existsSync, mkdtempSync } from 'node:fs'
+import { createConnection } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeAll, describe, expect, it } from 'vitest'
@@ -100,6 +101,23 @@ describe('edgecross-engine local API', () => {
     const second = spawn(engineBin, ['--endpoint', endpoint], { stdio: 'ignore' })
     const [code] = await once(second, 'exit')
     expect(code).toBe(2)
+  })
+
+  it('answers an oversized request with an error and closes the connection', async () => {
+    const endpoint = uniqueEndpoint()
+    await startEngine(endpoint)
+    const socket = createConnection(endpoint)
+    await once(socket, 'connect')
+    socket.setEncoding('utf8')
+    let received = ''
+    socket.on('data', (chunk: string) => (received += chunk))
+    const closed = once(socket, 'close')
+
+    socket.write('x'.repeat(1024 * 1024 + 1)) // just over the 1 MiB limit, no newline needed
+    await closed // the engine must close the connection right away
+
+    const reply = JSON.parse(received.trim())
+    expect(reply).toMatchObject({ id: null, error: { code: -32600 } })
   })
 
   it('prints its version', async () => {

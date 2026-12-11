@@ -20,8 +20,18 @@ if(EDGECROSS_BUILD_TESTS)
     PRIVATE edgecross::core GTest::gtest_main edgecross_warnings)
   gtest_discover_tests(edgecross_core_tests)
 
-  # Guard rail: core must stay free of OS-specific headers.
-  add_test(NAME core_has_no_os_headers
-    COMMAND ${CMAKE_COMMAND} -DCORE_DIR=${CMAKE_CURRENT_SOURCE_DIR}
-            -P ${CMAKE_CURRENT_SOURCE_DIR}/check_no_os_headers.cmake)
+  # Guard rail: core must stay free of OS-specific code. The fixture tests
+  # prove the check itself catches violations.
+  set(os_check ${PROJECT_SOURCE_DIR}/cmake/check_no_os_code.cmake)
+  set(os_fixtures ${PROJECT_SOURCE_DIR}/cmake/tests)
+  add_test(NAME core_has_no_os_code
+    COMMAND ${CMAKE_COMMAND} -DDIR=${CMAKE_CURRENT_SOURCE_DIR} -P ${os_check})
+  add_test(NAME os_code_check_passes_clean_code
+    COMMAND ${CMAKE_COMMAND} -DDIR=${os_fixtures}/os_guard_clean -P ${os_check})
+  add_test(NAME os_code_check_catches_os_headers
+    COMMAND ${CMAKE_COMMAND} -DDIR=${os_fixtures}/os_guard_header -P ${os_check})
+  add_test(NAME os_code_check_catches_os_ifdefs
+    COMMAND ${CMAKE_COMMAND} -DDIR=${os_fixtures}/os_guard_ifdef -P ${os_check})
+  set_tests_properties(os_code_check_catches_os_headers os_code_check_catches_os_ifdefs
+    PROPERTIES PASS_REGULAR_EXPRESSION "OS-specific code found.*bad\\.cpp")
 endif()

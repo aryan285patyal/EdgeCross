@@ -10,17 +10,14 @@
 #include <sddl.h>
 
 #include <algorithm>
-#include <atomic>
-#include <chrono>
-#include <list>
 #include <memory>
-#include <mutex>
+#include <optional>
 #include <string>
 #include <system_error>
-#include <thread>
 #include <utility>
 #include <vector>
 
+#include "client_threads.hpp"
 #include "edgecross/core/ipc_session.hpp"
 
 namespace edgecross::ipc {
@@ -72,16 +69,16 @@ private:
     HANDLE h_ = nullptr;
 };
 
-Handle make_event() {
-    Handle event(CreateEventW(nullptr, /*manual reset=*/TRUE, /*initial=*/FALSE, nullptr));
+Handle make_event(bool manual_reset) {
+    Handle event(CreateEventW(nullptr, manual_reset ? TRUE : FALSE, FALSE, nullptr));
     if (!event.valid()) throw_last_error("CreateEventW");
     return event;
 }
 
-// Security descriptor that allows only the current user and SYSTEM.
-class CurrentUserOnly {
+// Security descriptor that grants access only to the current user and SYSTEM.
+class CurrentUserPipeSecurity {
 public:
-    CurrentUserOnly() {
+    CurrentUserPipeSecurity() {
         HANDLE raw_token = nullptr;
         if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &raw_token)) {
             throw_last_error("OpenProcessToken");
@@ -110,9 +107,9 @@ public:
         attributes_.lpSecurityDescriptor = descriptor_;
         attributes_.bInheritHandle = FALSE;
     }
-    ~CurrentUserOnly() { LocalFree(descriptor_); }
-    CurrentUserOnly(const CurrentUserOnly&) = delete;
-    CurrentUserOnly& operator=(const CurrentUserOnly&) = delete;
+    ~CurrentUserPipeSecurity() { LocalFree(descriptor_); }
+    CurrentUserPipeSecurity(const CurrentUserPipeSecurity&) = delete;
+    CurrentUserPipeSecurity& operator=(const CurrentUserPipeSecurity&) = delete;
 
     SECURITY_ATTRIBUTES* attributes() noexcept { return &attributes_; }
 
@@ -121,26 +118,40 @@ private:
     SECURITY_ATTRIBUTES attributes_{};
 };
 
-// Waits for an overlapped operation on `pipe`. Returns false on failure,
-// including cancellation by CancelIoEx.
-bool finish_overlapped(HANDLE pipe, OVERLAPPED& overlapped, DWORD& transferred) {
-    return GetOverlappedResult(pipe, &overlapped, &transferred, /*wait=*/TRUE) != FALSE;
+// Cancels an overlapped operation and waits until Windows no longer uses `overlapped`.
+void cancel_io(HANDLE pipe, OVERLAPPED& overlapped) {
+    CancelIoEx(pipe, &overlapped);
+    DWORD ignored = 0;
+    GetOverlappedResult(pipe, &overlapped, &ignored, /*wait=*/TRUE);
 }
 
-bool write_all(HANDLE pipe, HANDLE event, const std::string& data) {
+// Waits for an overlapped read or write, giving up if `stop_event` is set.
+// Returns the bytes transferred, or nullopt if the operation failed or was stopped.
+std::optional<DWORD> await_io(HANDLE pipe, OVERLAPPED& overlapped, HANDLE stop_event) {
+    HANDLE waits[] = {overlapped.hEvent, stop_event};
+    if (WaitForMultipleObjects(2, waits, FALSE, INFINITE) != WAIT_OBJECT_0) {
+        cancel_io(pipe, overlapped);
+        return std::nullopt;
+    }
+    DWORD transferred = 0;
+    if (!GetOverlappedResult(pipe, &overlapped, &transferred, FALSE)) return std::nullopt;
+    return transferred;
+}
+
+bool write_all(HANDLE pipe, HANDLE io_event, HANDLE stop_event, const std::string& data) {
     std::size_t offset = 0;
     while (offset < data.size()) {
         OVERLAPPED overlapped{};
-        overlapped.hEvent = event;
-        ResetEvent(event);
+        overlapped.hEvent = io_event;
+        ResetEvent(io_event);
         const DWORD chunk = static_cast<DWORD>(std::min<std::size_t>(data.size() - offset, buffer_size));
         if (!WriteFile(pipe, data.data() + offset, chunk, nullptr, &overlapped) &&
             GetLastError() != ERROR_IO_PENDING) {
             return false;
         }
-        DWORD written = 0;
-        if (!finish_overlapped(pipe, overlapped, written)) return false;
-        offset += written;
+        const auto written = await_io(pipe, overlapped, stop_event);
+        if (!written) return false;
+        offset += *written;
     }
     return true;
 }
@@ -148,17 +159,13 @@ bool write_all(HANDLE pipe, HANDLE event, const std::string& data) {
 }  // namespace
 
 struct Server::Impl {
-    struct Client {
-        Handle pipe;
-        std::thread thread;
-        std::shared_ptr<std::atomic<bool>> done = std::make_shared<std::atomic<bool>>(false);
-    };
-
     Impl(std::string endpoint_in, const core::JsonRpcDispatcher& dispatcher_in)
         : endpoint(std::move(endpoint_in)),
           pipe_name(to_wide(endpoint)),
           dispatcher(dispatcher_in),
-          stop_event(make_event()) {}
+          stop_event(make_event(/*manual_reset=*/true)),
+          client_finished(make_event(/*manual_reset=*/false)),
+          clients([event = client_finished.get()] { SetEvent(event); }) {}
 
     Handle create_instance(bool first) {
         const DWORD open_mode =
@@ -176,72 +183,79 @@ struct Server::Impl {
         return pipe;
     }
 
-    // Serves one connected client until it disconnects, misbehaves or the
-    // server stops (CancelIoEx). The pipe handle is owned by the Client entry.
+    // Serves one client until it disconnects, misbehaves or the server stops.
     void serve(HANDLE pipe) {
         core::IpcSession session(dispatcher);
-        Handle event = make_event();
+        Handle io_event = make_event(/*manual_reset=*/true);
         char buffer[4096];
         for (;;) {
             OVERLAPPED overlapped{};
-            overlapped.hEvent = event.get();
-            ResetEvent(event.get());
+            overlapped.hEvent = io_event.get();
+            ResetEvent(io_event.get());
             if (!ReadFile(pipe, buffer, sizeof(buffer), nullptr, &overlapped) &&
                 GetLastError() != ERROR_IO_PENDING) {
                 return;
             }
-            DWORD read = 0;
-            if (!finish_overlapped(pipe, overlapped, read)) return;
-            if (read == 0) continue;
+            const auto read = await_io(pipe, overlapped, stop_event.get());
+            if (!read) return;
+            if (*read == 0) continue;
 
-            const std::string reply = session.on_bytes(std::string_view(buffer, read));
-            if (!reply.empty() && !write_all(pipe, event.get(), reply)) return;
+            const std::string reply = session.on_bytes(std::string_view(buffer, *read));
+            if (!reply.empty() && !write_all(pipe, io_event.get(), stop_event.get(), reply)) return;
             if (session.should_close()) return;
         }
     }
 
-    void start_client(Handle pipe) {
-        std::lock_guard lock(clients_mutex);
-        auto& client = clients.emplace_back();
-        client.pipe = std::move(pipe);
-        client.thread = std::thread([this, raw = client.pipe.get(), done = client.done] {
-            serve(raw);
-            done->store(true);
-        });
-    }
-
-    void reap_finished_clients() {
-        std::lock_guard lock(clients_mutex);
-        clients.remove_if([](Client& client) {
-            if (!client.done->load()) return false;
-            client.thread.join();
-            return true;  // ~Client closes the pipe
-        });
-    }
-
-    void close_all_clients() {
-        std::lock_guard lock(clients_mutex);
-        for (auto& client : clients) CancelIoEx(client.pipe.get(), nullptr);
-        for (auto& client : clients) {
-            // A read may have started after the CancelIoEx above; keep cancelling until it exits.
-            while (!client.done->load()) {
-                CancelIoEx(client.pipe.get(), nullptr);
-                std::this_thread::sleep_for(std::chrono::milliseconds(1));
-            }
-            client.thread.join();
+    // Waits until a client connects to `pipe`. Returns false when the server stops.
+    bool wait_for_client(HANDLE pipe) {
+        Handle connect_event = make_event(/*manual_reset=*/true);
+        OVERLAPPED overlapped{};
+        overlapped.hEvent = connect_event.get();
+        if (ConnectNamedPipe(pipe, &overlapped)) return true;
+        switch (GetLastError()) {
+            case ERROR_PIPE_CONNECTED:
+                return true;
+            case ERROR_IO_PENDING:
+                break;
+            default:
+                return false;  // the client vanished between creating and connecting; try again
         }
-        clients.clear();
+
+        HANDLE waits[] = {connect_event.get(), stop_event.get(), client_finished.get()};
+        for (;;) {
+            switch (WaitForMultipleObjects(3, waits, FALSE, INFINITE)) {
+                case WAIT_OBJECT_0: {
+                    DWORD ignored = 0;
+                    return GetOverlappedResult(pipe, &overlapped, &ignored, FALSE) != FALSE;
+                }
+                case WAIT_OBJECT_0 + 1:
+                    cancel_io(pipe, overlapped);
+                    return false;
+                case WAIT_OBJECT_0 + 2:
+                    clients.reap();  // close finished connections promptly
+                    continue;
+                default: {
+                    const DWORD error = GetLastError();
+                    cancel_io(pipe, overlapped);
+                    throw std::system_error(static_cast<int>(error), std::system_category(),
+                                            "WaitForMultipleObjects");
+                }
+            }
+        }
+    }
+
+    [[nodiscard]] bool stopping() const {
+        return WaitForSingleObject(stop_event.get(), 0) == WAIT_OBJECT_0;
     }
 
     std::string endpoint;
     std::wstring pipe_name;
     const core::JsonRpcDispatcher& dispatcher;
-    CurrentUserOnly security;
-    Handle stop_event;
-    Handle next_instance;  // created by listen(), then by each accept
-
-    std::mutex clients_mutex;
-    std::list<Client> clients;
+    CurrentUserPipeSecurity security;
+    Handle stop_event;       // set by stop(); every wait in this file also watches it
+    Handle client_finished;  // set when a client thread ends, so its pipe gets closed
+    Handle next_instance;    // created by listen(), then after each accepted client
+    detail::ClientThreads<Handle> clients;
 };
 
 Server::Server(std::string endpoint, const core::JsonRpcDispatcher& dispatcher)
@@ -249,7 +263,7 @@ Server::Server(std::string endpoint, const core::JsonRpcDispatcher& dispatcher)
 
 Server::~Server() {
     stop();
-    impl_->close_all_clients();
+    impl_->clients.close_all([](const Handle&) {});  // stop_event wakes every client
 }
 
 const std::string& Server::endpoint() const noexcept { return impl_->endpoint; }
@@ -262,39 +276,20 @@ void Server::run() {
     auto& impl = *impl_;
     if (!impl.next_instance.valid()) throw std::logic_error("Server::run() called before listen()");
 
-    Handle event = make_event();
-    for (;;) {
-        if (WaitForSingleObject(impl.stop_event.get(), 0) == WAIT_OBJECT_0) break;
-
+    while (!impl.stopping()) {
         Handle pipe = std::move(impl.next_instance);
-        OVERLAPPED overlapped{};
-        overlapped.hEvent = event.get();
-        ResetEvent(event.get());
-
-        bool connected = false;
-        if (ConnectNamedPipe(pipe.get(), &overlapped)) {
-            connected = true;
-        } else if (const DWORD error = GetLastError(); error == ERROR_PIPE_CONNECTED) {
-            connected = true;
-        } else if (error == ERROR_IO_PENDING) {
-            HANDLE waits[] = {event.get(), impl.stop_event.get()};
-            const DWORD woke = WaitForMultipleObjects(2, waits, FALSE, INFINITE);
-            if (woke == WAIT_OBJECT_0 + 1) {
-                CancelIoEx(pipe.get(), &overlapped);
-                DWORD ignored = 0;
-                GetOverlappedResult(pipe.get(), &overlapped, &ignored, TRUE);
-                break;
-            }
-            DWORD ignored = 0;
-            connected = GetOverlappedResult(pipe.get(), &overlapped, &ignored, FALSE) != FALSE;
-        }
-
-        if (connected) impl.start_client(std::move(pipe));
-        impl.reap_finished_clients();
+        const bool connected = impl.wait_for_client(pipe.get());
+        if (impl.stopping()) break;
+        // Create the next instance while this one is still open, so the pipe
+        // name is never free for another process to claim.
         impl.next_instance = impl.create_instance(/*first=*/false);
+        if (connected) {
+            impl.clients.start(std::move(pipe), [&impl](const Handle& client) { impl.serve(client.get()); });
+        }
+        impl.clients.reap();
     }
 
-    impl.close_all_clients();
+    impl.clients.close_all([](const Handle&) {});
 }
 
 }  // namespace edgecross::ipc
