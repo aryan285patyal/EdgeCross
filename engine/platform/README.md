@@ -11,4 +11,5 @@ later `macos/`), all behind shared interfaces that `engine/core` defines:
 - `linux/`: input injection through the RemoteDesktop portal and libei (issue #4,
   see [docs/linux-injection.md](../../docs/linux-injection.md)).
 
-Windows capture arrives with issue #5.
+- `windows/`: keyboard and mouse capture with low-level hooks, and remote mode
+  (issue #5, see [docs/windows-capture.md](../../docs/windows-capture.md)).

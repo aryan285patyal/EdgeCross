@@ -42,7 +42,8 @@ Run it: `build/windows/engine/app/Release/edgecross-engine.exe`
 (Linux: `build/linux/engine/app/edgecross-engine`).
 
 To check that EdgeCross can control an Ubuntu desktop, see
-[docs/linux-injection.md](docs/linux-injection.md).
+[docs/linux-injection.md](docs/linux-injection.md). To try keyboard and mouse
+capture on Windows, see [docs/windows-capture.md](docs/windows-capture.md).
 
 ### UI
 
