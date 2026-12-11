@@ -39,7 +39,7 @@ jobs:
       # ---------- Engine (C++) ----------
       - name: Install Linux build tools
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y ninja-build
+        run: sudo apt-get update && sudo apt-get install -y ninja-build pkg-config libei-dev libportal-dev
 
       - name: Read vcpkg baseline
         id: vcpkg

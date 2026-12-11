@@ -2,6 +2,7 @@
 // input. For now it only serves the local API the UI talks to.
 #include <exception>
 #include <iostream>
+#include <span>
 #include <string>
 #include <string_view>
 
@@ -21,14 +22,12 @@
 #include "edgecross/ipc/endpoint.hpp"
 #include "edgecross/ipc/server.hpp"
 #include "edgecross/version.hpp"
+#include "exit_codes.hpp"
+#include "inject_test_command.hpp"
 
 namespace {
 
-// Exit codes (also used by the UI's integration tests).
-constexpr int exit_ok = 0;
-constexpr int exit_error = 1;
-constexpr int exit_already_running = 2;
-constexpr int exit_usage = 64;
+namespace exit_code = edgecross::app::exit_code;
 
 // Calls server.stop() on Ctrl+C / console close (Windows) or SIGINT / SIGTERM
 // (Linux) while it exists. Destroy it before the server: afterwards no stop
@@ -103,6 +102,7 @@ StopOnSignal::~StopOnSignal() {
 
 void print_usage(std::ostream& out) {
     out << "Usage: edgecross-engine [--endpoint <path>] [--version] [--help]\n"
+           "       edgecross-engine --inject-test [options]   (see --inject-test --help)\n"
            "\n"
            "  --endpoint <path>  Listen on this pipe/socket instead of the default\n"
            "                     (" << edgecross::ipc::default_endpoint() << ")\n"
@@ -113,17 +113,22 @@ void print_usage(std::ostream& out) {
 }  // namespace
 
 int main(int argc, char** argv) {
+    if (argc >= 2 && std::string_view(argv[1]) == "--inject-test") {
+        return edgecross::app::inject_test_command(
+            std::span<char* const>(argv + 2, static_cast<std::size_t>(argc - 2)));
+    }
+
     std::string endpoint = edgecross::ipc::default_endpoint();
 
     for (int i = 1; i < argc; ++i) {
         const std::string_view arg = argv[i];
         if (arg == "--version") {
             std::cout << "edgecross-engine " << EDGECROSS_VERSION << '\n';
-            return exit_ok;
+            return exit_code::ok;
         }
         if (arg == "--help") {
             print_usage(std::cout);
-            return exit_ok;
+            return exit_code::ok;
         }
         if (arg == "--endpoint" && i + 1 < argc) {
             endpoint = argv[++i];
@@ -131,7 +136,7 @@ int main(int argc, char** argv) {
         }
         std::cerr << "edgecross-engine: unknown argument: " << arg << "\n\n";
         print_usage(std::cerr);
-        return exit_usage;
+        return exit_code::usage;
     }
 
     edgecross::core::JsonRpcDispatcher dispatcher;
@@ -147,12 +152,12 @@ int main(int argc, char** argv) {
                   << std::endl;
         server.run();
         std::cout << "EdgeCross engine stopped" << std::endl;
-        return exit_ok;
+        return exit_code::ok;
     } catch (const edgecross::ipc::AlreadyRunning& error) {
         std::cerr << "edgecross-engine: " << error.what() << std::endl;
-        return exit_already_running;
+        return exit_code::already_running;
     } catch (const std::exception& error) {
         std::cerr << "edgecross-engine: " << error.what() << std::endl;
-        return exit_error;
+        return exit_code::error;
     }
 }

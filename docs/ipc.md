@@ -58,4 +58,7 @@ Standard JSON-RPC codes: `-32700` parse error, `-32600` invalid request,
 | 0 | Stopped normally (Ctrl+C, SIGINT, SIGTERM) |
 | 1 | Error |
 | 2 | Another engine already owns the endpoint |
+| 3 | `--inject-test`: the remote control prompt was declined or not answered |
+| 4 | `--inject-test`: remote control was stopped while the test ran |
+| 5 | `--inject-test`: no portal, EIS connection or input devices |
 | 64 | Bad command-line arguments |

@@ -14,7 +14,7 @@
 | # | Topic | Decision |
 |---|-------|----------|
 | D1 | Purpose | Learning + open-source portfolio app with real releases. |
-| D2 | Linux target | Ubuntu 26.04 Wayland (GNOME). Input injection through the **XDG RemoteDesktop portal + libei**. The portal's restore token is saved so the permission prompt appears only once. Other distros / X11 later. |
+| D2 | Linux target | Ubuntu 26.04 Wayland (GNOME). Input injection through the **XDG RemoteDesktop portal + libei**. The portal's restore token is saved so the permission prompt appears only once. Other distros / X11 later. Spike results: [linux-injection.md](linux-injection.md). |
 | D3 | Roles | **Equal peers** in the protocol: any device can send or receive input. The MVP builds only *Windows sends → Ubuntu receives*, but every engine contains both capture and inject code paths. |
 | D4 | Phones | Far future, scoped after the MVP. Leading idea: phones join clipboard and file sharing. Phones receiving keyboard and mouse would need a Bluetooth keyboard/mouse emulator (BlueZ on Linux or an ESP32 dongle), not a phone app. iOS can only read the clipboard while the app is open on screen. |
 | D5 | Security | Encrypted from day one. One-time **pairing** with a 6-digit code or QR code; each device pins the other's certificate. No unpaired device can connect. |
