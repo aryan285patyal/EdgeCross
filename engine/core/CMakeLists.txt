@@ -1,0 +1,37 @@
+# engine/core: the engine's logic, with NO operating-system code.
+# Anything that includes an OS header belongs in engine/platform, engine/net or engine/ipc.
+add_library(edgecross_core
+  src/json_rpc.cpp
+  src/ipc_session.cpp
+  src/line_buffer.cpp)
+add_library(edgecross::core ALIAS edgecross_core)
+
+target_include_directories(edgecross_core PUBLIC include)
+target_link_libraries(edgecross_core
+  PUBLIC nlohmann_json::nlohmann_json
+  PRIVATE edgecross_warnings)
+
+if(EDGECROSS_BUILD_TESTS)
+  add_executable(edgecross_core_tests
+    tests/line_buffer_test.cpp
+    tests/json_rpc_test.cpp
+    tests/ipc_session_test.cpp)
+  target_link_libraries(edgecross_core_tests
+    PRIVATE edgecross::core GTest::gtest_main edgecross_warnings)
+  gtest_discover_tests(edgecross_core_tests)
+
+  # Guard rail: core must stay free of OS-specific code. The fixture tests
+  # prove the check itself catches violations.
+  set(os_check ${PROJECT_SOURCE_DIR}/cmake/check_no_os_code.cmake)
+  set(os_fixtures ${PROJECT_SOURCE_DIR}/cmake/tests)
+  add_test(NAME core_has_no_os_code
+    COMMAND ${CMAKE_COMMAND} -DDIR=${CMAKE_CURRENT_SOURCE_DIR} -P ${os_check})
+  add_test(NAME os_code_check_passes_clean_code
+    COMMAND ${CMAKE_COMMAND} -DDIR=${os_fixtures}/os_guard_clean -P ${os_check})
+  add_test(NAME os_code_check_catches_os_headers
+    COMMAND ${CMAKE_COMMAND} -DDIR=${os_fixtures}/os_guard_header -P ${os_check})
+  add_test(NAME os_code_check_catches_os_ifdefs
+    COMMAND ${CMAKE_COMMAND} -DDIR=${os_fixtures}/os_guard_ifdef -P ${os_check})
+  set_tests_properties(os_code_check_catches_os_headers os_code_check_catches_os_ifdefs
+    PROPERTIES PASS_REGULAR_EXPRESSION "OS-specific code found.*bad\\.cpp")
+endif()

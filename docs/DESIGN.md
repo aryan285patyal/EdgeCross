@@ -44,7 +44,7 @@
 | D12 | Stack | **C++20 engine** (CMake + vcpkg; libei + portals on Linux, Win32 hooks / Raw Input on Windows, `msquic` for QUIC) and a **React + TypeScript UI in Electron**. Python only for test scripts and tooling, never the engine (hook timeouts, immature libei bindings, antivirus false positives). The Electron shell could be swapped for Tauri later without touching the engine or React code. |
 | D14 | Transport | **QUIC**: unreliable datagrams for pointer motion, reliable streams for keys, control messages, clipboard and files. Self-signed certificate per device, pinned during pairing. The network layer can run over `libtailscale` later (D25). |
 | D27 | Repo layout | Monorepo (below). **`engine/core` never touches OS code**, so the hard logic is testable anywhere and macOS is one new `platform/macos` folder. |
-| D28 | Engine ↔ UI | Local **named pipe** (Windows) / **Unix socket** (Linux) carrying JSON messages. Nothing is exposed on the network. |
+| D28 | Engine ↔ UI | Local **named pipe** (Windows) / **Unix socket** (Linux) carrying newline-delimited **JSON-RPC 2.0**. Nothing is exposed on the network. The OS-free protocol logic lives in `engine/core` (testable anywhere); the transports live in `engine/ipc`. Details: [ipc.md](ipc.md). |
 | D29 | Wire format | **Protobuf** for every message between devices. Devices exchange a protocol version when they connect; incompatible versions are refused with a popup ("Update EdgeCross on Ubuntu"). |
 | D30 | Cursor authority | **The sending device tracks a virtual cursor** across the whole layout, decides edge crossings itself, and tells the receiver the exact position. Falls back to sending movement amounts on platforms that can't place the cursor at an exact position. |
 | D31 | Testing | GoogleTest unit tests for `core`; a fake-input mode running two engines on one machine; CI on Windows and Ubuntu for every pull request; a latency script in `/tools`; a manual hardware checklist (D20) before each release. |
@@ -54,12 +54,14 @@
 
 ```
 /engine        C++20, CMake + vcpkg
-  /core          layout geometry, switching state machine, sessions (no OS code)
+  /core          layout geometry, switching state machine, sessions, and the OS-free
+                 half of the local API (JSON-RPC dispatch, per-connection session) (no OS code)
   /platform      windows/ and linux/: capture, inject, monitors, clipboard (shared interfaces)
   /net           QUIC transport, mDNS discovery, pairing
-  /ipc           local API for the UI
+  /ipc           local API transport for the UI (named pipe / Unix socket servers)
+  /app           the edgecross-engine executable (argument parsing, signal handling)
 /ui            React + Electron (TypeScript)
-/proto         Protobuf message definitions shared by engine and UI
+/proto         Protobuf definitions for device-to-device messages (the UI's local API is JSON-RPC)
 /tools         Python test and latency scripts
 /docs          DESIGN.md, known limitations, architecture notes
 ```
