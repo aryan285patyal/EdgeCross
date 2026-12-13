@@ -1,0 +1,90 @@
+// Messages between two EdgeCross engines (docs/link.md). The engine's local
+// API for the UI is JSON-RPC instead (docs/ipc.md).
+syntax = "proto3";
+
+package edgecross.v1;
+
+option optimize_for = LITE_RUNTIME;
+
+// ---------- Reliable stream: every message is one StreamMessage ----------
+
+message StreamMessage {
+  oneof message {
+    Hello hello = 1;
+    Enter enter = 2;
+    Leave leave = 3;
+    PointerButton button = 4;
+    Scroll scroll = 5;
+    Key key = 6;
+  }
+}
+
+// First message in each direction. Nothing else is accepted before it. Every
+// version must be able to read every other version's Hello, so fields may be
+// added here but never changed or removed.
+message Hello {
+  // Devices only talk to each other when this number is the same on both.
+  uint32 protocol_version = 1;
+  string app_version = 2;  // for messages to people, such as "0.1.0"
+  string device_name = 3;
+}
+
+// The sender now controls the receiver.
+message Enter {
+  // Goes up by one for every Enter on a connection, so that datagrams still
+  // under way from the previous one can be told apart.
+  uint32 session = 1;
+}
+
+// The sender took control back. The receiver releases every key and button
+// that is still held.
+message Leave {}
+
+enum Button {
+  BUTTON_UNSPECIFIED = 0;
+  BUTTON_LEFT = 1;
+  BUTTON_RIGHT = 2;
+  BUTTON_MIDDLE = 3;
+  BUTTON_BACK = 4;
+  BUTTON_FORWARD = 5;
+}
+
+message PointerButton {
+  Button button = 1;
+  bool pressed = 2;
+  // Where the pointer was, so that a click never lands in the wrong place
+  // because the motion datagram before it is late or lost.
+  PointerMotion at = 3;
+}
+
+// Wheel movement in 1/120ths of a click; high-resolution wheels and touchpads
+// send less than 120. Positive dy scrolls down, positive dx scrolls right.
+message Scroll {
+  sint32 dx = 1;
+  sint32 dy = 2;
+  PointerMotion at = 3;
+}
+
+// A physical key, as a USB HID usage on the Keyboard/Keypad page (0x07).
+message Key {
+  uint32 hid_usage = 1;
+  bool pressed = 2;
+}
+
+// ---------- Unreliable datagrams: every datagram is one DatagramMessage ----------
+
+message DatagramMessage {
+  oneof message {
+    PointerMotion motion = 1;
+  }
+}
+
+// Total pointer movement since Enter, in pixels, after the sender's
+// acceleration. Totals instead of steps, so that the next datagram makes up
+// for a lost one.
+message PointerMotion {
+  uint32 session = 1;
+  uint64 sequence = 2;  // goes up with every motion; older ones are ignored
+  sint64 total_dx = 3;
+  sint64 total_dy = 4;
+}

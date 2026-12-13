@@ -1,0 +1,91 @@
+#pragma once
+
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <optional>
+#include <string>
+#include <variant>
+
+#include "edgecross/core/link_session.hpp"
+
+namespace edgecross::core {
+
+// ---------- What happens to a connection, in order ----------
+
+// The other device proved who it is, and sending works.
+struct LinkOpened {};
+
+struct LinkStreamBytes {
+    std::string bytes;
+};
+
+struct LinkDatagram {
+    std::string bytes;
+};
+
+// The connection ended, or connecting failed (then LinkOpened never came).
+// Comes exactly once per connection, also after PeerLink::close().
+struct LinkClosed {
+    std::optional<std::uint64_t> peer_code;  // set if the other device closed it on purpose
+    std::string error;                       // otherwise: what went wrong, for the user
+};
+
+struct LinkEvent {
+    std::uint64_t connection = 0;  // a new number for every connection
+    std::variant<LinkOpened, LinkStreamBytes, LinkDatagram, LinkClosed> what;
+};
+
+// The connection to the other device. At most one is open at a time.
+class PeerLink : public LinkTransport {
+public:
+    // Closes the open connection, if any, and tells the other device why.
+    virtual void close(CloseReason reason) = 0;
+};
+
+// Receives sentences about the connection for the user.
+using StatusReport = std::function<void(const std::string&)>;
+
+// Receives what a DeviceLink makes of the events.
+class DeviceLinkHandler : public LinkSessionHandler {
+public:
+    // Comes once after every on_ready().
+    virtual void on_disconnected() = 0;
+};
+
+// Follows a PeerLink from connection to connection and runs a LinkSession on
+// each one. Not thread-safe.
+class DeviceLink {
+public:
+    DeviceLink(DeviceInfo self, PeerLink& link, DeviceLinkHandler& handler, StatusReport report);
+
+    void handle(const LinkEvent& event);
+    // Ends the connection from this side; `why` is reported to the user unless empty.
+    void close(CloseReason reason, const std::string& why);
+
+    // Closes the connection if events were dropped since the last call. A lost
+    // key release would leave the key stuck on the controlled device; closing
+    // the connection makes it release everything. `dropped` is the total so far.
+    void close_if_events_were_lost(std::uint64_t dropped);
+
+    [[nodiscard]] bool ready() const { return session_ && session_->ready(); }
+
+    // Everything for the user goes through here, so that the StatusReport sees
+    // all messages in order and may remember the last one.
+    void report(const std::string& text) const { report_(text); }
+    void report_connected(const DeviceInfo& peer) const;
+
+private:
+    void end_session();
+
+    DeviceInfo self_;
+    PeerLink& link_;
+    DeviceLinkHandler& handler_;
+    StatusReport report_;
+    std::unique_ptr<LinkSession> session_;
+    std::uint64_t connection_ = 0;         // the one session_ belongs to
+    std::uint64_t closed_connection_ = 0;  // the last one closed by us; already reported
+    std::uint64_t dropped_ = 0;            // lost events already dealt with
+};
+
+}  // namespace edgecross::core

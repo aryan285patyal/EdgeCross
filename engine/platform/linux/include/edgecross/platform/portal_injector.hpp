@@ -81,8 +81,9 @@ public:
     void process_events_for(std::chrono::milliseconds duration);
 
     void move_to(double x, double y) override;
+    void move_by(double dx, double dy) override;
     void button(core::MouseButton button, bool pressed) override;
-    void scroll(int clicks_x, int clicks_y) override;
+    void scroll(int dx, int dy) override;
     void key(core::HidUsage usage, bool pressed) override;
 
 private:

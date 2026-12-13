@@ -1,5 +1,6 @@
-// edgecross-engine: the background program that will capture, send and inject
-// input. For now it only serves the local API the UI talks to.
+// edgecross-engine: the background program. Without arguments it serves the
+// local API the UI talks to; until the UI can start a link, --link shares the
+// keyboard and mouse.
 #include <exception>
 #include <iostream>
 #include <span>
@@ -25,6 +26,7 @@
 #include "exit_codes.hpp"
 #include "capture_test_command.hpp"
 #include "inject_test_command.hpp"
+#include "link_command.hpp"
 
 namespace {
 
@@ -103,6 +105,7 @@ StopOnSignal::~StopOnSignal() {
 
 void print_usage(std::ostream& out) {
     out << "Usage: edgecross-engine [--endpoint <path>] [--version] [--help]\n"
+           "       edgecross-engine --link <file>             (see --link --help)\n"
            "       edgecross-engine --inject-test [options]   (Linux; see --inject-test --help)\n"
            "       edgecross-engine --capture-test [options]  (Windows; see --capture-test --help)\n"
            "\n"
@@ -115,13 +118,12 @@ void print_usage(std::ostream& out) {
 }  // namespace
 
 int main(int argc, char** argv) {
-    if (argc >= 2 && std::string_view(argv[1]) == "--capture-test") {
-        return edgecross::app::capture_test_command(
-            std::span<char* const>(argv + 2, static_cast<std::size_t>(argc - 2)));
-    }
-    if (argc >= 2 && std::string_view(argv[1]) == "--inject-test") {
-        return edgecross::app::inject_test_command(
-            std::span<char* const>(argv + 2, static_cast<std::size_t>(argc - 2)));
+    if (argc >= 2) {
+        const std::string_view command = argv[1];
+        const std::span<char* const> options(argv + 2, static_cast<std::size_t>(argc - 2));
+        if (command == "--link") return edgecross::app::link_command(options);
+        if (command == "--capture-test") return edgecross::app::capture_test_command(options);
+        if (command == "--inject-test") return edgecross::app::inject_test_command(options);
     }
 
     std::string endpoint = edgecross::ipc::default_endpoint();

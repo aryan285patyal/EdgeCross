@@ -22,7 +22,9 @@ real Ubuntu PC, and what the spike found (issue #4).
 5. Each event is followed by a frame, which makes GNOME apply it:
    - Keys are sent as Linux evdev codes, converted from the HID usage codes
      EdgeCross uses on the wire (D9).
-   - Scrolling is sent in wheel clicks (120 units each).
+   - Scrolling is sent as continuous scrolling, 10 units per wheel click. GNOME
+     rounds libei's discrete scrolling down to whole clicks, which would lose
+     the small steps of touchpads and high-resolution wheels.
    - Pointer moves use absolute coordinates when GNOME offers an absolute
      pointer. Otherwise the pointer is pushed into the top-left corner and then
      moved relatively, which is exact only without pointer acceleration.

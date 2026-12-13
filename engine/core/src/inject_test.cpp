@@ -13,11 +13,11 @@ void run_inject_test(InputSink& sink, const InjectTestPlan& plan, const Pause& p
     pause(500ms);
 
     for (int i = 0; i < plan.scroll_clicks; ++i) {
-        sink.scroll(0, 1);
+        sink.scroll(0, wheel_click);
         pause(150ms);
     }
     for (int i = 0; i < plan.scroll_clicks; ++i) {
-        sink.scroll(0, -1);
+        sink.scroll(0, -wheel_click);
         pause(150ms);
     }
     pause(500ms);

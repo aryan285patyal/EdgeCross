@@ -173,6 +173,28 @@ TEST_F(RemoteModeTest, StatsCountEventsByKind) {
     EXPECT_EQ(stats.forwarded_wheels, 1u);
 }
 
+TEST_F(RemoteModeTest, TheHotkeyDoesNothingWhileRemoteModeIsNotAllowed) {
+    sw.allow(false);
+    press_hotkey();
+    EXPECT_FALSE(sw.remote());
+    EXPECT_TRUE(listener.modes.empty());
+    EXPECT_EQ(sw.on_key(x, true), pass);
+    EXPECT_EQ(sw.on_key(x, false), pass);
+
+    sw.allow(true);
+    press_hotkey();
+    EXPECT_TRUE(sw.remote());
+}
+
+TEST_F(RemoteModeTest, RemoteModeCanBeLeftAfterItIsDisallowed) {
+    sw.enter_remote_mode();
+    sw.on_key(x, true);
+    sw.allow(false);
+    sw.leave_remote_mode();
+    EXPECT_FALSE(sw.remote());
+    EXPECT_EQ(listener.events, (std::vector<InputEvent>{KeyEvent{x, true}, KeyEvent{x, false}}));
+}
+
 TEST_F(RemoteModeTest, OtherEventsStayLocalInNormalModeAndAreDroppedInRemoteMode) {
     EXPECT_EQ(sw.on_other(), pass);
     sw.enter_remote_mode();

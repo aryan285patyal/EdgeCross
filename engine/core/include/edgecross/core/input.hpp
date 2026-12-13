@@ -86,6 +86,7 @@ struct WheelEvent {
     int dy;
     friend bool operator==(const WheelEvent&, const WheelEvent&) = default;
 };
+inline constexpr int wheel_click = 120;
 using InputEvent = std::variant<KeyEvent, ButtonEvent, MotionEvent, WheelEvent>;
 
 // Something that can produce input on this machine: the platform injectors
@@ -96,9 +97,13 @@ public:
 
     // Moves the pointer to (x, y) in desktop logical pixels.
     virtual void move_to(double x, double y) = 0;
+    // Moves the pointer by (dx, dy) pixels from where it is.
+    virtual void move_by(double dx, double dy) = 0;
     virtual void button(MouseButton button, bool pressed) = 0;
-    // Scrolls by whole wheel clicks. Positive y scrolls down, positive x right.
-    virtual void scroll(int clicks_x, int clicks_y) = 0;
+    // Scrolls in 1/120ths of a wheel click, like WheelEvent. Positive dy
+    // scrolls down, positive dx scrolls right.
+    virtual void scroll(int dx, int dy) = 0;
+    // Throws std::invalid_argument if this machine has no such key.
     virtual void key(HidUsage usage, bool pressed) = 0;
 };
 
