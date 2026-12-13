@@ -77,6 +77,8 @@ std::uint32_t evdev_button_code(core::MouseButton button) {
         case core::MouseButton::left: return BTN_LEFT;
         case core::MouseButton::right: return BTN_RIGHT;
         case core::MouseButton::middle: return BTN_MIDDLE;
+        case core::MouseButton::back: return BTN_SIDE;
+        case core::MouseButton::forward: return BTN_EXTRA;
     }
     return BTN_LEFT;
 }

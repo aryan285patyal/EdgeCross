@@ -1,7 +1,9 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <string_view>
+#include <variant>
 #include <vector>
 
 namespace edgecross::core {
@@ -32,6 +34,21 @@ inline constexpr HidUsage grave = 0x35;
 inline constexpr HidUsage comma = 0x36;
 inline constexpr HidUsage period = 0x37;
 inline constexpr HidUsage slash = 0x38;
+inline constexpr HidUsage caps_lock = 0x39;
+inline constexpr HidUsage f1 = 0x3A;            // F1..F12 are 0x3A..0x45
+inline constexpr HidUsage f12 = 0x45;
+inline constexpr HidUsage print_screen = 0x46;
+inline constexpr HidUsage scroll_lock = 0x47;
+inline constexpr HidUsage pause = 0x48;
+inline constexpr HidUsage insert = 0x49;
+inline constexpr HidUsage home = 0x4A;
+inline constexpr HidUsage delete_forward = 0x4C;
+inline constexpr HidUsage right_arrow = 0x4F;
+inline constexpr HidUsage left_arrow = 0x50;
+inline constexpr HidUsage num_lock = 0x53;
+inline constexpr HidUsage keypad_enter = 0x58;
+inline constexpr HidUsage f23 = 0x72;
+inline constexpr HidUsage f24 = 0x73;
 inline constexpr HidUsage left_ctrl = 0xE0;
 inline constexpr HidUsage left_shift = 0xE1;
 inline constexpr HidUsage left_alt = 0xE2;
@@ -42,7 +59,34 @@ inline constexpr HidUsage right_alt = 0xE6;
 inline constexpr HidUsage right_meta = 0xE7;
 }  // namespace hid
 
-enum class MouseButton { left, right, middle };
+enum class MouseButton { left, right, middle, back, forward };
+inline constexpr std::size_t mouse_button_count = static_cast<std::size_t>(MouseButton::forward) + 1;
+
+// Input captured on one machine, to be replayed on another.
+struct KeyEvent {
+    HidUsage usage;
+    bool pressed;
+    friend bool operator==(const KeyEvent&, const KeyEvent&) = default;
+};
+struct ButtonEvent {
+    MouseButton button;
+    bool pressed;
+    friend bool operator==(const ButtonEvent&, const ButtonEvent&) = default;
+};
+// Pointer movement in pixels, after the capturing machine's acceleration (D16).
+struct MotionEvent {
+    int dx;
+    int dy;
+    friend bool operator==(const MotionEvent&, const MotionEvent&) = default;
+};
+// Wheel movement in 1/120ths of a click (high-resolution wheels send less than
+// 120). Positive dy scrolls down, positive dx scrolls right.
+struct WheelEvent {
+    int dx;
+    int dy;
+    friend bool operator==(const WheelEvent&, const WheelEvent&) = default;
+};
+using InputEvent = std::variant<KeyEvent, ButtonEvent, MotionEvent, WheelEvent>;
 
 // Something that can produce input on this machine: the platform injectors
 // (libei on Linux, later SendInput on Windows) and test fakes.

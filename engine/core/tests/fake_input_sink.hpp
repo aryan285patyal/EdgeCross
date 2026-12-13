@@ -16,7 +16,8 @@ public:
                         std::to_string(static_cast<int>(y)));
     }
     void button(MouseButton b, bool pressed) override {
-        const char* name = b == MouseButton::left ? "left" : b == MouseButton::right ? "right" : "middle";
+        constexpr const char* names[mouse_button_count] = {"left", "right", "middle", "back", "forward"};
+        const char* name = names[static_cast<int>(b)];
         calls.push_back(std::string("button ") + name + (pressed ? " down" : " up"));
     }
     void scroll(int x, int y) override {

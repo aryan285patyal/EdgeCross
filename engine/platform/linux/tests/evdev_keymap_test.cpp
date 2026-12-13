@@ -57,4 +57,6 @@ TEST(EvdevKeymap, MouseButtons) {
     EXPECT_EQ(evdev_button_code(core::MouseButton::left), static_cast<std::uint32_t>(BTN_LEFT));
     EXPECT_EQ(evdev_button_code(core::MouseButton::right), static_cast<std::uint32_t>(BTN_RIGHT));
     EXPECT_EQ(evdev_button_code(core::MouseButton::middle), static_cast<std::uint32_t>(BTN_MIDDLE));
+    EXPECT_EQ(evdev_button_code(core::MouseButton::back), static_cast<std::uint32_t>(BTN_SIDE));
+    EXPECT_EQ(evdev_button_code(core::MouseButton::forward), static_cast<std::uint32_t>(BTN_EXTRA));
 }

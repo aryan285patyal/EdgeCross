@@ -23,6 +23,7 @@
 #include "edgecross/ipc/server.hpp"
 #include "edgecross/version.hpp"
 #include "exit_codes.hpp"
+#include "capture_test_command.hpp"
 #include "inject_test_command.hpp"
 
 namespace {
@@ -102,7 +103,8 @@ StopOnSignal::~StopOnSignal() {
 
 void print_usage(std::ostream& out) {
     out << "Usage: edgecross-engine [--endpoint <path>] [--version] [--help]\n"
-           "       edgecross-engine --inject-test [options]   (see --inject-test --help)\n"
+           "       edgecross-engine --inject-test [options]   (Linux; see --inject-test --help)\n"
+           "       edgecross-engine --capture-test [options]  (Windows; see --capture-test --help)\n"
            "\n"
            "  --endpoint <path>  Listen on this pipe/socket instead of the default\n"
            "                     (" << edgecross::ipc::default_endpoint() << ")\n"
@@ -113,6 +115,10 @@ void print_usage(std::ostream& out) {
 }  // namespace
 
 int main(int argc, char** argv) {
+    if (argc >= 2 && std::string_view(argv[1]) == "--capture-test") {
+        return edgecross::app::capture_test_command(
+            std::span<char* const>(argv + 2, static_cast<std::size_t>(argc - 2)));
+    }
     if (argc >= 2 && std::string_view(argv[1]) == "--inject-test") {
         return edgecross::app::inject_test_command(
             std::span<char* const>(argv + 2, static_cast<std::size_t>(argc - 2)));

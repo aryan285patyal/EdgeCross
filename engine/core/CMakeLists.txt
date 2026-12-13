@@ -5,7 +5,10 @@ add_library(edgecross_core
   src/ipc_session.cpp
   src/line_buffer.cpp
   src/input.cpp
-  src/inject_test.cpp)
+  src/inject_test.cpp
+  src/scancode.cpp
+  src/remote_mode.cpp
+  src/input_event_queue.cpp)
 add_library(edgecross::core ALIAS edgecross_core)
 
 target_include_directories(edgecross_core PUBLIC include)
@@ -19,7 +22,10 @@ if(EDGECROSS_BUILD_TESTS)
     tests/json_rpc_test.cpp
     tests/ipc_session_test.cpp
     tests/input_test.cpp
-    tests/inject_test_test.cpp)
+    tests/inject_test_test.cpp
+    tests/scancode_test.cpp
+    tests/remote_mode_test.cpp
+    tests/input_event_queue_test.cpp)
   target_link_libraries(edgecross_core_tests
     PRIVATE edgecross::core GTest::gtest_main edgecross_warnings)
   gtest_discover_tests(edgecross_core_tests)
