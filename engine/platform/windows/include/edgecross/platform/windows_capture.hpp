@@ -33,19 +33,20 @@ struct HookTiming {
 //
 // `listener` is called on the hook thread and must return quickly. Only one
 // WindowsCapture can exist at a time.
-class WindowsCapture {
+class WindowsCapture final : public core::RemoteModeControl {
 public:
     // Throws std::system_error if the hooks cannot be installed, and
     // std::logic_error if another WindowsCapture exists.
     explicit WindowsCapture(core::CaptureListener& listener, CaptureOptions options = {});
-    ~WindowsCapture();  // leaves remote mode, removes the hooks, restores the cursor
+    ~WindowsCapture() override;  // leaves remote mode, removes the hooks, restores the cursor
 
     WindowsCapture(const WindowsCapture&) = delete;
     WindowsCapture& operator=(const WindowsCapture&) = delete;
 
     // Thread-safe; take effect shortly afterwards on the hook thread.
-    void enter_remote_mode();
-    void leave_remote_mode();
+    void enter_remote_mode();  // does nothing while remote mode is not allowed
+    void leave_remote_mode() override;
+    void allow_remote_mode(bool allowed) override;
 
     [[nodiscard]] bool remote() const noexcept;
     [[nodiscard]] core::CaptureStats stats() const;

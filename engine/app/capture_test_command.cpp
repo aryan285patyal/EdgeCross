@@ -8,16 +8,14 @@
 #include "exit_codes.hpp"
 
 #ifdef _WIN32
-#include <windows.h>
-
-#include <atomic>
 #include <chrono>
 #include <memory>
 #include <thread>
 
-#include "edgecross/core/input_event_queue.hpp"
+#include "edgecross/core/bounded_queue.hpp"
 #include "edgecross/core/remote_mode.hpp"
 #include "edgecross/platform/windows_capture.hpp"
+#include "stop_request.hpp"
 #endif
 
 namespace edgecross::app {
@@ -53,39 +51,27 @@ int parse_seconds(std::span<char* const> args) {
 
 #ifdef _WIN32
 
-std::atomic<bool> stop_requested{false};
-std::atomic<bool> cleaned_up{false};
+// Hands events from the hook thread to this thread, like the ControllerInbox
+// that --link uses.
+using InputEventQueue = core::BoundedQueue<core::InputEvent>;
 
-BOOL WINAPI on_console_event(DWORD event) {
-    stop_requested.store(true);
-    // On close, logoff or shutdown Windows ends the process as soon as this
-    // returns, so wait (Windows allows about 5 s) until the capture has given
-    // the cursor back; it is hidden session-wide while in remote mode.
-    if (event == CTRL_CLOSE_EVENT || event == CTRL_LOGOFF_EVENT || event == CTRL_SHUTDOWN_EVENT) {
-        for (int waited = 0; !cleaned_up.load() && waited < 4000; waited += 10) Sleep(10);
-    }
-    return TRUE;
-}
-
-// Hands events from the hook thread to this thread. In the real engine the
-// network layer takes them from the queue instead.
 class QueueingListener final : public core::CaptureListener {
 public:
-    explicit QueueingListener(core::InputEventQueue& queue) : queue_(queue) {}
+    explicit QueueingListener(InputEventQueue& queue) : queue_(queue) {}
     void on_remote_mode_changed(bool) override {}
     void forward(const core::InputEvent& event) override { queue_.push(event); }
 
 private:
-    core::InputEventQueue& queue_;
+    InputEventQueue& queue_;
 };
 
 int run(int seconds) {
     using namespace std::chrono;
 
-    core::InputEventQueue queue(4096);
+    const StopRequest stop;  // destroyed last: closing the window waits until the cursor is back
+    InputEventQueue queue(4096);
     QueueingListener listener(queue);
     auto capture = std::make_unique<platform::WindowsCapture>(listener);
-    SetConsoleCtrlHandler(&on_console_event, TRUE);
 
     std::cout << "Capturing keyboard and mouse for " << seconds << " s.\n"
               << "  Ctrl+Alt+F12  enter or leave remote mode\n"
@@ -96,8 +82,8 @@ int run(int seconds) {
     std::uint64_t taken = 0;
     const auto deadline = steady_clock::now() + seconds * 1s;
     auto next_report = steady_clock::now() + 1s;
-    while (!stop_requested.load() && steady_clock::now() < deadline) {
-        while (queue.pop()) ++taken;  // the tracer bullet (issue #6) sends these instead
+    while (!stop.requested() && steady_clock::now() < deadline) {
+        while (queue.pop()) ++taken;
         if (capture->remote() != was_remote) {
             was_remote = capture->remote();
             std::cout << (was_remote ? "Remote mode: cursor hidden and held, local input suppressed.\n"
@@ -118,12 +104,10 @@ int run(int seconds) {
     const platform::HookTiming timing = capture->timing();
     const core::CaptureStats stats = capture->stats();
     capture.reset();  // removes the hooks and restores the cursor
-    cleaned_up.store(true);
     std::cout << "\nStopped. " << core::describe(stats) << ".\n"
               << "  Events taken from the queue: " << taken << ", dropped: " << queue.dropped() << '\n'
               << "  Hook calls: " << timing.calls << ", slowest: " << timing.slowest_microseconds
               << " microseconds\n";
-    SetConsoleCtrlHandler(&on_console_event, FALSE);
     return exit_code::ok;
 }
 

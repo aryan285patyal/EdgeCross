@@ -26,7 +26,9 @@ input, and the input must be sent to the other machine instead (issue #5).
     there.
 - **Hotkey.** Ctrl+Alt+F12 enters and leaves remote mode until edge switching
   (issue #7) does it automatically. Either Ctrl and either Alt work. The
-  hotkey itself is never passed on or forwarded.
+  hotkey itself is never passed on or forwarded. With a
+  [link](link.md), it only enters remote mode while the other PC is connected,
+  and losing the connection leaves remote mode.
 - **Cursor.** On entering remote mode, the cursor is hidden and held at the
   centre of the primary monitor:
   - Each system cursor is replaced with a blank one. Apps that draw their own

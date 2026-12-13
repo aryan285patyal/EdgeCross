@@ -6,8 +6,8 @@ namespace edgecross::app::exit_code {
 inline constexpr int ok = 0;
 inline constexpr int error = 1;
 inline constexpr int already_running = 2;
-inline constexpr int permission_denied = 3;   // --inject-test: the prompt was declined
-inline constexpr int session_closed = 4;      // --inject-test: sharing was stopped
-inline constexpr int injection_unavailable = 5;  // --inject-test: no portal / EIS / devices
+inline constexpr int permission_denied = 3;   // Linux: the prompt was declined
+inline constexpr int session_closed = 4;      // Linux: sharing was stopped
+inline constexpr int injection_unavailable = 5;  // Linux: no portal / EIS / devices
 inline constexpr int usage = 64;
 }  // namespace edgecross::app::exit_code

@@ -290,6 +290,11 @@ void WindowsCapture::enter_remote_mode() { PostThreadMessageW(impl_->thread_id_,
 
 void WindowsCapture::leave_remote_mode() { PostThreadMessageW(impl_->thread_id_, leave_remote_message, 0, 0); }
 
+void WindowsCapture::allow_remote_mode(bool allowed) {
+    impl_->switch_.allow(allowed);
+    if (!allowed) leave_remote_mode();
+}
+
 bool WindowsCapture::remote() const noexcept { return impl_->remote_.load(); }
 
 core::CaptureStats WindowsCapture::stats() const { return impl_->switch_.stats(); }

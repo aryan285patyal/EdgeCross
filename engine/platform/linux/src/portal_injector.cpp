@@ -213,8 +213,7 @@ struct PortalInjector::Impl {
 
     [[nodiscard]] bool has_all_devices() const {
         return usable(EI_DEVICE_CAP_KEYBOARD) && usable(EI_DEVICE_CAP_BUTTON) &&
-               usable(EI_DEVICE_CAP_SCROLL) &&
-               (usable(EI_DEVICE_CAP_POINTER_ABSOLUTE) || usable(EI_DEVICE_CAP_POINTER));
+               usable(EI_DEVICE_CAP_SCROLL) && usable(EI_DEVICE_CAP_POINTER);  // an absolute pointer is optional
     }
 
     ei_device* require(ei_device_capability capability) {
@@ -395,16 +394,26 @@ void PortalInjector::move_to(double x, double y) {
     s.frame(device);
 }
 
+void PortalInjector::move_by(double dx, double dy) {
+    ei_device* device = impl_->require(EI_DEVICE_CAP_POINTER);
+    ei_device_pointer_motion(device, dx, dy);
+    impl_->frame(device);
+}
+
 void PortalInjector::button(core::MouseButton button, bool pressed) {
     ei_device* device = impl_->require(EI_DEVICE_CAP_BUTTON);
     ei_device_button_button(device, evdev_button_code(button), pressed);
     impl_->frame(device);
 }
 
-void PortalInjector::scroll(int clicks_x, int clicks_y) {
+void PortalInjector::scroll(int dx, int dy) {
     ei_device* device = impl_->require(EI_DEVICE_CAP_SCROLL);
-    // libei counts one wheel click as 120; positive y scrolls down, like core::InputSink.
-    ei_device_scroll_discrete(device, clicks_x * 120, clicks_y * 120);
+    // Not ei_device_scroll_discrete(): GNOME rounds those down to whole clicks,
+    // so smooth scrolling would do nothing. It converts continuous scrolling
+    // back into 1/120ths of a click, at 10 units per click, and keeps fractions.
+    constexpr double units_per_click = 10.0;
+    ei_device_scroll_delta(device, dx * units_per_click / core::wheel_click,
+                           dy * units_per_click / core::wheel_click);
     impl_->frame(device);
 }
 

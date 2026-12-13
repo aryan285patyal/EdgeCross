@@ -27,4 +27,5 @@ else()
   target_compile_options(edgecross_warnings INTERFACE -Wall -Wextra -Wpedantic)
 endif()
 
+add_subdirectory(proto)
 add_subdirectory(engine)

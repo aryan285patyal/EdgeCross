@@ -1,0 +1,91 @@
+#include "edgecross/core/link_session.hpp"
+
+#include <utility>
+
+namespace edgecross::core {
+
+std::string display_name(const DeviceInfo& device) {
+    return device.name.empty() ? "the other device" : device.name;
+}
+
+std::string describe_peer_close(std::uint64_t code) {
+    switch (static_cast<CloseReason>(code)) {
+        case CloseReason::normal: return "the other device closed the connection";
+        case CloseReason::protocol_error: return "the other device did not understand a message";
+        case CloseReason::peer_too_old:
+            return "Update EdgeCross on this device: its version is too old for the other device";
+        case CloseReason::peer_too_new:
+            return "Update EdgeCross on the other device: its version is too old for this device";
+        case CloseReason::injection_unavailable: return "the other device cannot take input right now";
+        case CloseReason::busy: return "the other device is already connected";
+        case CloseReason::overloaded: return "the other device could not keep up with the input";
+    }
+    return "the other device closed the connection (code " + std::to_string(code) + ")";
+}
+
+LinkSession::LinkSession(DeviceInfo self, LinkTransport& transport, LinkSessionHandler& handler)
+    : self_(std::move(self)), transport_(transport), handler_(handler) {}
+
+void LinkSession::start() {
+    v1::StreamMessage message;
+    v1::Hello& hello = *message.mutable_hello();
+    hello.set_protocol_version(self_.protocol_version);
+    hello.set_app_version(self_.app_version);
+    hello.set_device_name(self_.name);
+    transport_.send_stream(encode_frame(message.SerializeAsString()));
+}
+
+std::optional<LinkError> LinkSession::on_stream_bytes(std::string_view bytes) {
+    if (state_ == State::failed) return LinkError{CloseReason::protocol_error, "the connection already failed"};
+
+    for (const std::string& frame : decoder_.push(bytes)) {
+        v1::StreamMessage message;
+        if (!message.ParseFromString(frame)) {
+            return fail(CloseReason::protocol_error, "the other device sent an unreadable message");
+        }
+        if (state_ == State::waiting_for_hello) {
+            if (auto error = on_hello(message)) return error;
+        } else if (message.has_hello()) {
+            return fail(CloseReason::protocol_error, "the other device said hello twice");
+        } else if (message.message_case() != v1::StreamMessage::MESSAGE_NOT_SET) {
+            handler_.on_message(message);
+        }
+        // MESSAGE_NOT_SET: a kind of message added after this version. Adding
+        // one that cannot be skipped raises link_protocol_version.
+    }
+    if (decoder_.overflowed()) {
+        return fail(CloseReason::protocol_error, "the other device sent a message that is too large");
+    }
+    return std::nullopt;
+}
+
+void LinkSession::on_datagram(std::string_view bytes) {
+    if (state_ != State::ready) return;
+    v1::DatagramMessage message;
+    if (message.ParseFromString(bytes)) handler_.on_message(message);
+}
+
+std::optional<LinkError> LinkSession::on_hello(const v1::StreamMessage& message) {
+    if (!message.has_hello()) {
+        return fail(CloseReason::protocol_error, "the other device did not say hello first");
+    }
+    const v1::Hello& hello = message.hello();
+    if (hello.protocol_version() != self_.protocol_version) {
+        const std::string peer = display_name({hello.device_name(), hello.app_version()});
+        const bool peer_is_older = hello.protocol_version() < self_.protocol_version;
+        return fail(peer_is_older ? CloseReason::peer_too_old : CloseReason::peer_too_new,
+                    "Update EdgeCross on " + (peer_is_older ? peer : std::string("this device")) + ": " + peer +
+                        " has version " + hello.app_version() + " and this device has version " +
+                        self_.app_version + ", which do not work together");
+    }
+    state_ = State::ready;
+    handler_.on_ready({hello.device_name(), hello.app_version(), hello.protocol_version()});
+    return std::nullopt;
+}
+
+LinkError LinkSession::fail(CloseReason reason, std::string message) {
+    state_ = State::failed;
+    return {reason, std::move(message)};
+}
+
+}  // namespace edgecross::core

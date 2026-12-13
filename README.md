@@ -3,8 +3,9 @@
 Share one keyboard and mouse across your Windows and Linux PCs: push the cursor
 past the edge of one screen and it appears on the next machine.
 
-> **Status:** early development (v0.0.1). Right now the engine and the desktop
-> UI talk to each other; input sharing arrives in the next milestones. See the
+> **Status:** early development (v0.0.1). A hotkey switches a Windows PC's
+> keyboard and mouse to an Ubuntu PC ([how to try it](docs/link.md)); edge
+> switching and the desktop UI for it arrive in the next milestones. See the
 > [issues](https://github.com/aryan285patyal/EdgeCross/issues) for the plan and
 > [docs/DESIGN.md](docs/DESIGN.md) for the design.
 
@@ -32,6 +33,10 @@ MSVC (Visual Studio 2022+ C++ tools) on Windows or GCC 13+/Clang 17+ with Ninja
 on Linux. On Linux also install the input injection libraries:
 `sudo apt install pkg-config libei-dev libportal-dev`.
 
+The first configure builds the dependencies, including OpenSSL for the encrypted
+connection, and takes several minutes. On Windows keep `VCPKG_ROOT` short, such
+as `C:\vcpkg`: OpenSSL's build fails when paths get too long.
+
 ```sh
 cmake --preset windows        # or: cmake --preset linux
 cmake --build --preset windows
@@ -41,6 +46,7 @@ ctest --preset windows
 Run it: `build/windows/engine/app/Release/edgecross-engine.exe`
 (Linux: `build/linux/engine/app/edgecross-engine`).
 
+To control an Ubuntu PC from a Windows PC, see [docs/link.md](docs/link.md).
 To check that EdgeCross can control an Ubuntu desktop, see
 [docs/linux-injection.md](docs/linux-injection.md). To try keyboard and mouse
 capture on Windows, see [docs/windows-capture.md](docs/windows-capture.md).
@@ -79,6 +85,15 @@ cd ui
 ENGINE_BIN=<path to edgecross-engine> npm run test:integration
 npm run build && ENGINE_BIN=<path to edgecross-engine> npm run test:smoke
 ```
+
+## Known limitations
+
+- Only a Windows PC can control, and only an Ubuntu PC (GNOME on Wayland, logged
+  in) can be controlled.
+- The pointer on Ubuntu receives movement amounts, so GNOME may add its own
+  pointer acceleration.
+- Ctrl+Alt+Del, the lock screen, UAC prompts and apps running as administrator
+  stay on Windows. See [docs/windows-capture.md](docs/windows-capture.md#known-limitations).
 
 ## Privacy
 

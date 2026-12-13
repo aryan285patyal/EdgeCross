@@ -5,6 +5,12 @@
   "builtin-baseline": "a883d1219da1209e38c5bec577673ae309788a89",
   "dependencies": [
     "nlohmann-json",
+    "protobuf",
+    {
+      "$comment": "The 0-rtt feature selects OpenSSL instead of Schannel on Windows, so both OSes read the same PEM certificates. EdgeCross does not use 0-RTT itself.",
+      "name": "msquic",
+      "features": ["0-rtt"]
+    },
     "gtest"
   ]
 }

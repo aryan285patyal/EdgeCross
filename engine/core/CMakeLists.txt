@@ -8,12 +8,19 @@ add_library(edgecross_core
   src/inject_test.cpp
   src/scancode.cpp
   src/remote_mode.cpp
-  src/input_event_queue.cpp)
+  src/frame.cpp
+  src/pem.cpp
+  src/link_config.cpp
+  src/link_session.cpp
+  src/input_link.cpp
+  src/peer_link.cpp
+  src/controller.cpp
+  src/controlled.cpp)
 add_library(edgecross::core ALIAS edgecross_core)
 
 target_include_directories(edgecross_core PUBLIC include)
 target_link_libraries(edgecross_core
-  PUBLIC nlohmann_json::nlohmann_json
+  PUBLIC nlohmann_json::nlohmann_json edgecross::proto
   PRIVATE edgecross_warnings)
 
 if(EDGECROSS_BUILD_TESTS)
@@ -25,7 +32,13 @@ if(EDGECROSS_BUILD_TESTS)
     tests/inject_test_test.cpp
     tests/scancode_test.cpp
     tests/remote_mode_test.cpp
-    tests/input_event_queue_test.cpp)
+    tests/bounded_queue_test.cpp
+    tests/frame_test.cpp
+    tests/pem_test.cpp
+    tests/link_config_test.cpp
+    tests/link_session_test.cpp
+    tests/input_link_test.cpp
+    tests/control_test.cpp)
   target_link_libraries(edgecross_core_tests
     PRIVATE edgecross::core GTest::gtest_main edgecross_warnings)
   gtest_discover_tests(edgecross_core_tests)

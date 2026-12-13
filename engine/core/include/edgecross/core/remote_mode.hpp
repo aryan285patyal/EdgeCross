@@ -28,6 +28,18 @@ struct Hotkey {
 // (issue #7) takes over: Ctrl+Alt+F12.
 inline constexpr Hotkey default_remote_hotkey{true, true, false, false, hid::f12};
 
+// Lets other threads steer remote mode. Both calls return at once and take
+// effect on the capture thread.
+class RemoteModeControl {
+public:
+    virtual ~RemoteModeControl() = default;
+    // While remote mode is not allowed, for example because the other device is
+    // not connected, the hotkey cannot enter it: the user's input would go
+    // nowhere. Disallowing it also leaves it.
+    virtual void allow_remote_mode(bool allowed) = 0;
+    virtual void leave_remote_mode() = 0;
+};
+
 // Receives what the switch decides. Called on the capture thread, inside the
 // OS's input hook, so implementations must return quickly.
 class CaptureListener {
@@ -59,8 +71,8 @@ struct CaptureStats {
 // remote machine whatever is still held there. The hotkey itself is never
 // passed or forwarded.
 //
-// Not thread-safe: call everything from the capture thread. stats() may be
-// read from any thread.
+// Not thread-safe: call everything from the capture thread, except stats()
+// and allow(), which any thread may call.
 class RemoteModeSwitch {
 public:
     RemoteModeSwitch(Hotkey hotkey, CaptureListener& listener);
@@ -74,8 +86,12 @@ public:
     // remote mode.
     Verdict on_other();
 
+    // Does nothing while remote mode is not allowed.
     void enter_remote_mode();
     void leave_remote_mode();
+    // Whether remote mode may be entered (it may at first). Does not leave it:
+    // that has to happen on the capture thread.
+    void allow(bool allowed) noexcept { allowed_.store(allowed); }
     [[nodiscard]] bool remote() const noexcept { return remote_; }
 
     [[nodiscard]] CaptureStats stats() const;
@@ -100,6 +116,7 @@ private:
 
     Hotkey hotkey_;
     CaptureListener& listener_;
+    std::atomic<bool> allowed_{true};
     bool remote_ = false;
     bool hotkey_key_down_ = false;
     HeldControls<key_count> keys_;

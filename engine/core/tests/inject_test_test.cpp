@@ -20,8 +20,8 @@ TEST(InjectTest, MovesClicksScrollsThenTypes) {
     EXPECT_EQ(sink.calls, (std::vector<std::string>{
                               "move 300,200",
                               "button left down", "button left up",
-                              "scroll 0,1", "scroll 0,1",
-                              "scroll 0,-1", "scroll 0,-1",
+                              "scroll 0,120", "scroll 0,120",
+                              "scroll 0,-120", "scroll 0,-120",
                               "key 0xE1 down", "key 0x0B down", "key 0x0B up", "key 0xE1 up",
                               "key 0x0C down", "key 0x0C up"}));
 }

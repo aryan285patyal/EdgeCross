@@ -15,6 +15,10 @@ public:
         calls.push_back("move " + std::to_string(static_cast<int>(x)) + "," +
                         std::to_string(static_cast<int>(y)));
     }
+    void move_by(double dx, double dy) override {
+        calls.push_back("move by " + std::to_string(static_cast<int>(dx)) + "," +
+                        std::to_string(static_cast<int>(dy)));
+    }
     void button(MouseButton b, bool pressed) override {
         constexpr const char* names[mouse_button_count] = {"left", "right", "middle", "back", "forward"};
         const char* name = names[static_cast<int>(b)];

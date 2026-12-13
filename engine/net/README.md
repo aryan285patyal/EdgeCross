@@ -1,6 +1,10 @@
 # engine/net
 
-Device-to-device networking: QUIC transport (`msquic`), mDNS discovery and
-pairing with pinned certificates.
+Device-to-device networking. `QuicLink` connects two devices over QUIC
+(`msquic`) with pinned certificates; [docs/link.md](../../docs/link.md) explains
+the protocol.
 
-Arrives with issues #6 (QUIC tracer bullet), #10 (pairing) and #11 (discovery).
+Discovery (mDNS, issue #11) and pairing (issue #10) come later.
+
+The tests run two devices on this machine. A UDP relay between them can "pull
+the cable".

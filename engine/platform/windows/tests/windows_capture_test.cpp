@@ -160,6 +160,25 @@ TEST_F(WindowsCaptureTest, DestroyingTheCaptureLeavesRemoteMode) {
     EXPECT_EQ(cursor().y, start.y);
 }
 
+TEST_F(WindowsCaptureTest, DisallowingRemoteModeLeavesItAndDisablesTheHotkey) {
+    const POINT start = cursor();
+    RecordingListener listener;
+    platform::WindowsCapture capture(listener, test_options());
+    tap(f23_scancode);
+    ASSERT_TRUE(eventually([&] { return capture.remote(); }));
+
+    capture.allow_remote_mode(false);  // what losing the connection does
+    ASSERT_TRUE(eventually([&] { return !capture.remote(); }));
+    EXPECT_EQ(cursor().x, start.x);
+    EXPECT_EQ(cursor().y, start.y);
+
+    const auto switches = capture.stats().mode_switches;
+    tap(f23_scancode);
+    tap(f24_scancode);
+    ASSERT_TRUE(eventually([&] { return capture.stats().passed >= 2; }));
+    EXPECT_EQ(capture.stats().mode_switches, switches);
+}
+
 TEST_F(WindowsCaptureTest, HooksAnswerQuickly) {
     RecordingListener listener;
     platform::WindowsCapture capture(listener, test_options());

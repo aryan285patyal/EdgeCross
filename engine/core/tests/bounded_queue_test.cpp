@@ -1,17 +1,23 @@
-#include "edgecross/core/input_event_queue.hpp"
+#include "edgecross/core/bounded_queue.hpp"
 
 #include <gtest/gtest.h>
 
+#include <chrono>
+#include <stdexcept>
 #include <thread>
 
-using namespace edgecross::core;
+#include "edgecross/core/input.hpp"
 
-TEST(InputEventQueue, EmptyQueueHasNothing) {
+using namespace edgecross::core;
+using namespace std::chrono_literals;
+using InputEventQueue = BoundedQueue<InputEvent>;
+
+TEST(BoundedQueue, EmptyQueueHasNothing) {
     InputEventQueue queue(4);
     EXPECT_EQ(queue.pop(), std::nullopt);
 }
 
-TEST(InputEventQueue, KeepsOrder) {
+TEST(BoundedQueue, KeepsOrder) {
     InputEventQueue queue(4);
     EXPECT_TRUE(queue.push(KeyEvent{0x04, true}));
     EXPECT_TRUE(queue.push(MotionEvent{3, 4}));
@@ -20,7 +26,7 @@ TEST(InputEventQueue, KeepsOrder) {
     EXPECT_EQ(queue.pop(), std::nullopt);
 }
 
-TEST(InputEventQueue, DropsAndCountsWhenFull) {
+TEST(BoundedQueue, DropsAndCountsWhenFull) {
     InputEventQueue queue(2);
     EXPECT_TRUE(queue.push(MotionEvent{1, 0}));
     EXPECT_TRUE(queue.push(MotionEvent{2, 0}));
@@ -30,7 +36,7 @@ TEST(InputEventQueue, DropsAndCountsWhenFull) {
     EXPECT_EQ(queue.pop(), (InputEvent{MotionEvent{2, 0}}));
 }
 
-TEST(InputEventQueue, WrapsAround) {
+TEST(BoundedQueue, WrapsAround) {
     InputEventQueue queue(2);
     for (int i = 0; i < 10; ++i) {
         ASSERT_TRUE(queue.push(MotionEvent{i, 0}));
@@ -39,7 +45,7 @@ TEST(InputEventQueue, WrapsAround) {
     EXPECT_EQ(queue.dropped(), 0u);
 }
 
-TEST(InputEventQueue, DeliversEverythingAcrossThreads) {
+TEST(BoundedQueue, DeliversEverythingAcrossThreads) {
     InputEventQueue queue(1024);
     constexpr int count = 10000;
     std::thread producer([&] {
@@ -55,4 +61,25 @@ TEST(InputEventQueue, DeliversEverythingAcrossThreads) {
         }
     }
     producer.join();
+}
+
+TEST(BoundedQueue, WaitPopGivesUpAfterTheTimeout) {
+    InputEventQueue queue(2);
+    EXPECT_EQ(queue.wait_pop(5ms), std::nullopt);
+}
+
+TEST(BoundedQueue, WaitPopWakesWhenAnItemArrives) {
+    InputEventQueue queue(2);
+    std::thread producer([&] {
+        std::this_thread::sleep_for(20ms);
+        queue.push(MotionEvent{1, 2});
+    });
+    const auto start = std::chrono::steady_clock::now();
+    EXPECT_EQ(queue.wait_pop(10s), (InputEvent{MotionEvent{1, 2}}));
+    EXPECT_LT(std::chrono::steady_clock::now() - start, 5s);
+    producer.join();
+}
+
+TEST(BoundedQueue, NeedsRoomForAnItem) {
+    EXPECT_THROW(InputEventQueue(0), std::invalid_argument);
 }

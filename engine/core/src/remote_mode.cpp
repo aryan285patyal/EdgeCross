@@ -102,7 +102,7 @@ Verdict RemoteModeSwitch::on_wheel(int dx, int dy) {
 }
 
 void RemoteModeSwitch::enter_remote_mode() {
-    if (remote_) return;
+    if (remote_ || !allowed_.load()) return;
     remote_ = true;
     mode_switches_.fetch_add(1, std::memory_order_relaxed);
     listener_.on_remote_mode_changed(true);
