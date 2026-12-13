@@ -29,7 +29,8 @@ docs/         design and architecture notes
 
 Requirements: CMake 3.25+, [vcpkg](https://vcpkg.io) (`VCPKG_ROOT` set), and
 MSVC (Visual Studio 2022+ C++ tools) on Windows or GCC 13+/Clang 17+ with Ninja
-on Linux.
+on Linux. On Linux also install the input injection libraries:
+`sudo apt install pkg-config libei-dev libportal-dev`.
 
 ```sh
 cmake --preset windows        # or: cmake --preset linux
@@ -39,6 +40,9 @@ ctest --preset windows
 
 Run it: `build/windows/engine/app/Release/edgecross-engine.exe`
 (Linux: `build/linux/engine/app/edgecross-engine`).
+
+To check that EdgeCross can control an Ubuntu desktop, see
+[docs/linux-injection.md](docs/linux-injection.md).
 
 ### UI
 

@@ -8,4 +8,7 @@ later `macos/`), all behind shared interfaces that `engine/core` defines:
 - list monitors and watch for changes
 - clipboard
 
-Arrives with issues #4 (Ubuntu injection) and #5 (Windows capture).
+- `linux/`: input injection through the RemoteDesktop portal and libei (issue #4,
+  see [docs/linux-injection.md](../../docs/linux-injection.md)).
+
+Windows capture arrives with issue #5.
