@@ -1,0 +1,10 @@
+{
+  "$schema": "https://raw.githubusercontent.com/microsoft/vcpkg-tool/main/docs/vcpkg.schema.json",
+  "name": "edgecross",
+  "version": "0.0.1",
+  "builtin-baseline": "a883d1219da1209e38c5bec577673ae309788a89",
+  "dependencies": [
+    "nlohmann-json",
+    "gtest"
+  ]
+}

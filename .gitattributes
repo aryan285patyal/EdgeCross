@@ -1,0 +1,5 @@
+# Store text with LF line endings and check it out with LF everywhere, so
+# shell scripts, CMake and YAML behave the same on Windows and Linux.
+* text=auto eol=lf
+*.png binary
+*.ico binary

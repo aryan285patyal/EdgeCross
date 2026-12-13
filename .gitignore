@@ -1,0 +1,19 @@
+# Build output
+/build/
+/out/
+CMakeUserPresets.json
+vcpkg_installed/
+
+# Node / Electron
+node_modules/
+ui/out/
+ui/dist/
+*.tsbuildinfo
+
+# Editors / OS
+.vs/
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db

@@ -1,0 +1,114 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Windows
+            runner: windows-2025-vs2026
+            preset: windows
+            engine_bin: build/windows/engine/app/Release/edgecross-engine.exe
+          - name: Ubuntu 26.04
+            runner: ubuntu-26.04
+            preset: linux
+            engine_bin: build/linux/engine/app/edgecross-engine
+
+    env:
+      VCPKG_ROOT: ${{ github.workspace }}/../vcpkg
+      VCPKG_DEFAULT_BINARY_CACHE: ${{ github.workspace }}/../vcpkg-cache
+
+    steps:
+      - uses: actions/checkout@v7
+
+      # ---------- Engine (C++) ----------
+      - name: Install Linux build tools
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y ninja-build
+
+      - name: Read vcpkg baseline
+        id: vcpkg
+        shell: bash
+        run: echo "baseline=$(jq -r '.["builtin-baseline"]' vcpkg.json)" >> "$GITHUB_OUTPUT"
+
+      - name: Set up vcpkg
+        shell: bash
+        run: |
+          git clone https://github.com/microsoft/vcpkg "$VCPKG_ROOT"
+          git -C "$VCPKG_ROOT" checkout ${{ steps.vcpkg.outputs.baseline }}
+          if [ "$RUNNER_OS" = "Windows" ]; then "$VCPKG_ROOT/bootstrap-vcpkg.bat" -disableMetrics; else "$VCPKG_ROOT/bootstrap-vcpkg.sh" -disableMetrics; fi
+          mkdir -p "$VCPKG_DEFAULT_BINARY_CACHE"
+
+      - name: Cache vcpkg packages
+        uses: actions/cache@v6
+        with:
+          path: ${{ env.VCPKG_DEFAULT_BINARY_CACHE }}
+          key: vcpkg-${{ matrix.runner }}-${{ hashFiles('vcpkg.json') }}
+
+      - name: Configure engine
+        run: cmake --preset ${{ matrix.preset }}
+
+      - name: Build engine
+        run: cmake --build --preset ${{ matrix.preset }}
+
+      - name: Test engine
+        run: ctest --preset ${{ matrix.preset }}
+
+      # ---------- UI (Electron + React) ----------
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+
+      - name: Install UI dependencies
+        working-directory: ui
+        run: npm ci
+
+      - name: Typecheck UI
+        working-directory: ui
+        run: npm run typecheck
+
+      - name: Unit-test UI
+        working-directory: ui
+        run: npm test
+
+      - name: Build UI
+        working-directory: ui
+        run: npm run build
+
+      # ---------- Engine + UI together ----------
+      - name: Integration test (UI client against the real engine)
+        working-directory: ui
+        env:
+          ENGINE_BIN: ${{ github.workspace }}/${{ matrix.engine_bin }}
+        run: npm run test:integration
+
+      - name: Smoke test (Electron window shows the engine status)
+        working-directory: ui
+        shell: bash
+        env:
+          ENGINE_BIN: ${{ github.workspace }}/${{ matrix.engine_bin }}
+        run: |
+          node -e "require('electron')"   # downloads the Electron binary on first use
+          if [ "$RUNNER_OS" = "Linux" ]; then
+            sudo apt-get install -y xvfb
+            xvfb-run -a npm run test:smoke
+          else
+            npm run test:smoke
+          fi

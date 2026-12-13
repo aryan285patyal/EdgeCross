@@ -1,0 +1,11 @@
+# engine/platform
+
+OS-specific input and display code, one folder per OS (`windows/`, `linux/`,
+later `macos/`), all behind shared interfaces that `engine/core` defines:
+
+- capture keyboard and mouse (Windows hooks / Raw Input; Linux InputCapture portal)
+- inject keyboard and mouse (Linux RemoteDesktop portal + libei; Windows SendInput)
+- list monitors and watch for changes
+- clipboard
+
+Arrives with issues #4 (Ubuntu injection) and #5 (Windows capture).
