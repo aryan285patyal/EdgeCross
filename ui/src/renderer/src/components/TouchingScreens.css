@@ -1,0 +1,15 @@
+.touching-screens :is(rect, .edge) {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5px;
+  vector-effect: non-scaling-stroke; /* equally thin at every size */
+}
+
+.touching-screens .edge {
+  stroke: var(--accent);
+  stroke-width: 3px;
+}
+
+.touching-screens .pointer {
+  fill: var(--accent);
+}

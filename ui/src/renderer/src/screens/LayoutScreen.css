@@ -1,0 +1,9 @@
+.layout-canvas {
+  display: grid;
+  place-items: center;
+  justify-self: stretch;
+  padding: 40px 24px;
+  border-radius: var(--radius-small);
+  background: var(--field);
+  color: var(--control-line);
+}

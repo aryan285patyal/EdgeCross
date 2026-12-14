@@ -1,0 +1,110 @@
+/* The window: a title bar on top, the navigation on the left, and the content
+   panel. The current navigation item touches the panel, like two monitors that
+   are connected in a layout. */
+.frame {
+  display: grid;
+  grid-template: 40px 1fr / 208px 1fr;
+  height: 100%;
+}
+
+.title-bar {
+  grid-column: 1 / -1;
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  padding-left: 16px;
+  font-size: var(--text-small);
+  font-weight: 600;
+  app-region: drag;
+}
+
+.window-controls {
+  display: flex;
+  align-self: stretch;
+  margin-left: auto;
+  app-region: no-drag;
+}
+
+.window-controls button {
+  display: grid;
+  place-items: center;
+  width: 46px;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
+.window-controls button:hover {
+  background: color-mix(in srgb, var(--desk) 88%, var(--ink));
+}
+
+.window-controls button:last-child:hover {
+  background: var(--bad);
+  color: var(--on-bad);
+}
+
+.window-controls button:focus-visible {
+  outline-offset: -3px;
+}
+
+.side {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 12px 0 18px 12px;
+}
+
+.side nav {
+  display: grid;
+  gap: 4px;
+}
+
+.side nav button {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  min-height: 42px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: var(--radius) 0 0 var(--radius);
+  background: none;
+  color: var(--muted);
+  font-weight: 550;
+}
+
+.side nav button:hover {
+  color: var(--ink);
+}
+
+.side nav button[aria-current='page'] {
+  background: var(--panel);
+  color: var(--ink);
+}
+
+.side nav button[aria-current='page'] svg {
+  color: var(--accent);
+}
+
+.side nav button:focus-visible {
+  outline-offset: -3px;
+}
+
+.side [role='status'] {
+  padding-left: 14px;
+}
+
+.panel {
+  overflow: auto;
+  padding: 32px 36px 40px;
+  background: var(--panel);
+}
+
+.screen {
+  display: grid;
+  gap: 16px;
+  max-width: 760px;
+}
+
+.screen h1 {
+  margin-bottom: 8px;
+}

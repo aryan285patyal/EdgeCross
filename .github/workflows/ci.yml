@@ -114,11 +114,12 @@ jobs:
           ENGINE_BIN: ${{ github.workspace }}/${{ matrix.engine_bin }}
         run: npm run test:integration
 
-      - name: Smoke test (Electron window shows the engine status)
+      - name: Smoke test (the real Electron window with the real engine)
         working-directory: ui
         shell: bash
         env:
           ENGINE_BIN: ${{ github.workspace }}/${{ matrix.engine_bin }}
+          SCREENSHOT_DIR: ${{ runner.temp }}
         run: |
           node -e "require('electron')"   # downloads the Electron binary on first use
           if [ "$RUNNER_OS" = "Linux" ]; then
@@ -127,3 +128,11 @@ jobs:
           else
             npm run test:smoke
           fi
+
+      # To compare how the app looks on both systems.
+      - name: Keep the screenshots
+        uses: actions/upload-artifact@v7
+        with:
+          name: screenshots-${{ matrix.preset }}
+          path: ${{ runner.temp }}/*.png
+          if-no-files-found: error

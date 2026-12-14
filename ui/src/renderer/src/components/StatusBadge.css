@@ -1,0 +1,34 @@
+.status-badge {
+  --tone: var(--muted);
+  display: inline-flex;
+  gap: 8px;
+  align-items: center;
+  font-size: var(--text-small);
+  font-weight: 550;
+}
+
+.status-badge::before {
+  content: '';
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border: 2px solid var(--tone);
+  border-radius: 50%;
+}
+
+.status-badge[data-tone='ok'] {
+  --tone: var(--ok);
+}
+
+.status-badge[data-tone='wait'] {
+  --tone: var(--wait);
+}
+
+.status-badge[data-tone='bad'] {
+  --tone: var(--bad);
+}
+
+/* A full dot is a fact; a ring means not there, or not yet. */
+.status-badge:is([data-tone='ok'], [data-tone='bad'])::before {
+  background: var(--tone);
+}
