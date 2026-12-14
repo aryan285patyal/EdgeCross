@@ -10,6 +10,9 @@ ui/out/
 ui/dist/
 *.tsbuildinfo
 
+# Python
+__pycache__/
+
 # Editors / OS
 .vs/
 .vscode/
