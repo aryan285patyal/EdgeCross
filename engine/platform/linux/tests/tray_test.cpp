@@ -188,8 +188,8 @@ TEST_F(TrayTest, TheMenuHasTheLockSettingsAndQuit) {
     const auto get_property = [&](int id, const char* name) {
         return menu_call("GetProperty", g_variant_new("(is)", id, name));
     };
-    EXPECT_EQ(get_property(1, "toggle-state"), "(<1>,)");
-    EXPECT_TRUE(has(get_property(1, "color"), "error: "));
+    EXPECT_EQ(get_property(2, "toggle-state"), "(<1>,)");  // unlock
+    EXPECT_TRUE(has(get_property(2, "color"), "error: "));
     EXPECT_TRUE(has(get_property(77, "label"), "error: "));
     EXPECT_TRUE(has(layout(77), "error: "));
 }
@@ -203,14 +203,17 @@ TEST_F(TrayTest, AClickDoesWhatTheItemSays) {
     ASSERT_TRUE(wait_for([&] { return has(layout(), "Connected to Ubuntu"); }));
 
     send_event(1, "clicked");
-    EXPECT_EQ(last, static_cast<int>(TrayAction::toggle_lock));
-    menu_call("EventGroup", g_variant_new_parsed("([(4, 'clicked', <0>, uint32 0)],)"));
+    EXPECT_EQ(last, static_cast<int>(TrayAction::lock));
+    menu_call("EventGroup", g_variant_new_parsed("([(5, 'clicked', <0>, uint32 0)],)"));
     EXPECT_EQ(last, static_cast<int>(TrayAction::quit));
     call("/StatusNotifierItem", "org.kde.StatusNotifierItem", "Activate", g_variant_new("(ii)", 0, 0));
     EXPECT_TRUE(wait_for([&] { return last == static_cast<int>(TrayAction::open_settings); }));
 
     last = -1;
     send_event(1, "hovered");
+    tray->show(connected_view(true));  // the menu that is open still says "lock"
+    ASSERT_TRUE(wait_for([&] { return has(layout(2), "toggle-state"); }));
+    send_event(1, "clicked");
     tray->show(core::tray_view({}));  // not connected: the lock is disabled
     ASSERT_TRUE(wait_for([&] { return has(layout(), "Not set up yet"); }));
     send_event(1, "clicked");

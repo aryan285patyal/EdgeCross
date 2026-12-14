@@ -37,13 +37,13 @@ TEST(TrayView, TheIconFollowsTheStatus) {
 }
 
 TEST(TrayView, TheLockCanBeChangedWhileConnected) {
-    const TrayView disconnected = tray_view({true, {}, "", ""});
-    const TrayView connected = tray_view({true, {Phase::connected, "Ubuntu", false}, "", ""});
-    const TrayView locked = tray_view({true, {Phase::controlled, "Windows", true}, "", ""});
-    EXPECT_FALSE(find(disconnected, TrayAction::toggle_lock)->enabled);
-    EXPECT_TRUE(find(connected, TrayAction::toggle_lock)->enabled);
-    EXPECT_EQ(find(connected, TrayAction::toggle_lock)->checked, false);
-    EXPECT_EQ(find(locked, TrayAction::toggle_lock)->checked, true);
+    const auto lock_item = [](const LinkState& link) { return tray_view({true, link, "", ""}).items[2]; };
+    const std::string text = "Keep the cursor on this screen";
+    EXPECT_EQ(lock_item({Phase::connected, "Ubuntu", false}), (TrayItem{text, TrayAction::lock, true, false}));
+    EXPECT_EQ(lock_item({Phase::controlled, "Windows", true}), (TrayItem{text, TrayAction::unlock, true, true}));
+    EXPECT_FALSE(lock_item({Phase::disconnected, "", true}).enabled);
+    // An older version on the other device never says whether it is locked.
+    EXPECT_FALSE(lock_item({Phase::connected, "Windows", std::nullopt}).enabled);
 }
 
 TEST(TrayView, SettingsAndQuitAreAlwaysThere) {

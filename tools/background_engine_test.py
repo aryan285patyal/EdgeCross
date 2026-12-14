@@ -98,12 +98,15 @@ class BackgroundEngineTest(unittest.TestCase):
         self.assertIn("already", second.stderr)
         self.assertIsNone(engine.poll())
 
-    def test_notices_a_link_file_that_appears_and_survives_a_bad_one(self):
+    def test_notices_a_link_file_that_appears_and_one_that_changes_after_a_problem(self):
         engine = self.start()
         self.link_file.parent.mkdir()
         self.link_file.write_text("{}", encoding="utf-8")
         self.wait_for_output("cannot use")
         self.assertEqual(self.ask_for_status(), "running")
+        self.link_file.write_text("[]", encoding="utf-8")  # another mistake, another message
+        self.output.clear()
+        self.wait_for_output("cannot use", timeout=20)
         self.assertIsNone(engine.poll())
 
     @unittest.skipIf(ON_WINDOWS, "Windows has no such signal")

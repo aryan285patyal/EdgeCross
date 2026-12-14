@@ -9,7 +9,7 @@ Controlled::Controlled(DeviceInfo self, ControlledInbox& inbox, PeerLink& link, 
                        MonitorSource monitors, StatusReport report, LinkStateReport state_report)
     : inbox_(inbox), receiver_(sink), monitors_(std::move(monitors)),
       link_(std::move(self), link, *this, std::move(report)),
-      state_report_(state_report ? std::move(state_report) : [](const LinkState&) {}) {}
+      state_report_(std::move(state_report)) {}
 
 void Controlled::run_once(std::chrono::milliseconds wait) {
     for (auto event = inbox_.wait_pop(wait); event; event = inbox_.pop()) link_.handle(*event);
@@ -32,7 +32,7 @@ void Controlled::request_lock(bool locked) {
 void Controlled::on_ready(const DeviceInfo& peer) {
     link_.report_connected(peer);
     link_.send_monitors(monitors_());
-    state_ = {LinkState::Phase::connected, display_name(peer), false};
+    state_ = {LinkState::Phase::connected, display_name(peer), std::nullopt};
     state_report_(state_);
 }
 

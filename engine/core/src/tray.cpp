@@ -72,7 +72,11 @@ TrayView tray_view(const EngineStatus& status) {
     if (!status.notice.empty()) view.items.push_back({status.notice, std::nullopt, false, {}});
     if (!status.problem.empty()) view.items.push_back({"Try again", TrayAction::try_again, true, {}});
     view.items.push_back({});
-    view.items.push_back({"Keep the cursor on this screen", TrayAction::toggle_lock, connected, status.link.locked});
+    // Two actions, so that a click does what the menu showed even if the lock
+    // changed while it was open.
+    const bool locked = status.link.locked.value_or(false);
+    view.items.push_back({"Keep the cursor on this screen", locked ? TrayAction::unlock : TrayAction::lock,
+                          connected && status.link.locked.has_value(), locked});
     view.items.push_back({"Open settings", TrayAction::open_settings, true, {}});
     view.items.push_back({});
     view.items.push_back({"Quit EdgeCross", TrayAction::quit, true, {}});

@@ -19,7 +19,7 @@ struct EngineStatus {
     std::string notice;   // something else the user should know; may be empty
 };
 
-enum class TrayAction { toggle_lock, try_again, open_settings, quit };
+enum class TrayAction { lock, unlock, try_again, open_settings, quit };
 
 struct TrayItem {
     std::string text;                  // empty: a line between groups

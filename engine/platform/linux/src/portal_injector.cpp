@@ -317,9 +317,11 @@ std::unique_ptr<PortalInjector> PortalInjector::connect(const RestoreTokenFile& 
     if (!xdp_session_start_finish(impl->session, started, &error)) {
         const bool declined = g_error_matches(error, G_IO_ERROR, G_IO_ERROR_CANCELLED);
         const std::string detail = take_error_message(error);
-        throw InjectionError(Kind::permission_denied,
-                             declined ? "Remote control was not allowed: the permission prompt was declined"
-                                      : "Remote control was not allowed: " + detail);
+        if (declined) {
+            throw InjectionError(Kind::permission_denied,
+                                 "Remote control was not allowed: the permission prompt was declined");
+        }
+        throw InjectionError(Kind::portal_unavailable, "GNOME could not start remote control: " + detail);
     }
 
     // 3. Keep the new restore token so the next run skips the prompt. The old
@@ -348,6 +350,7 @@ std::unique_ptr<PortalInjector> PortalInjector::connect(const RestoreTokenFile& 
     // 5. Wait for GNOME to add and resume the input devices.
     const auto deadline = Clock::now() + device_setup_timeout;
     while (!impl->has_all_devices() && Clock::now() < deadline) {
+        if (options.cancelled()) return nullptr;
         impl->process_events(50ms);
         impl->throw_if_closed();
     }

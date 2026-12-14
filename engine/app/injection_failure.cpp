@@ -31,12 +31,12 @@ FailureAdvice advice_for(InjectionError::Kind kind) {
             return {exit_code::injection_unavailable,
                     "Use a GNOME on Wayland session and check the portal is running:\n"
                     "  systemctl --user status xdg-desktop-portal xdg-desktop-portal-gnome",
-                    "Remote control is not available"};
+                    "GNOME's remote control is not available (it needs a Wayland session)"};
         case InjectionError::Kind::no_devices:
             return {exit_code::injection_unavailable,
                     "GNOME allowed the session but offered no input devices. Please report your\n"
                     "GNOME version (shown above) in the EdgeCross issue tracker.",
-                    "Remote control is not available"};
+                    "GNOME offered no input devices"};
     }
     return {exit_code::error, "", ""};
 }

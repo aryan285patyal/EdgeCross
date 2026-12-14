@@ -4,6 +4,8 @@
 
 #include <cstdlib>
 
+#include "glib_helpers.hpp"
+
 namespace edgecross::platform {
 
 namespace {
@@ -72,6 +74,17 @@ DesktopInfo read_desktop_info() {
 
     g_object_unref(bus);
     return info;
+}
+
+bool screen_locked() {
+    const GLibPtr<GDBusConnection> bus(g_bus_get_sync(G_BUS_TYPE_SESSION, nullptr, nullptr));
+    if (bus == nullptr) return false;
+    const GLibPtr<GVariant> reply(g_dbus_connection_call_sync(
+        bus.get(), "org.gnome.ScreenSaver", "/org/gnome/ScreenSaver", "org.gnome.ScreenSaver", "GetActive", nullptr,
+        G_VARIANT_TYPE("(b)"), G_DBUS_CALL_FLAGS_NO_AUTO_START, 2000, nullptr, nullptr));
+    gboolean active = FALSE;
+    if (reply != nullptr) g_variant_get(reply.get(), "(b)", &active);
+    return active != FALSE;
 }
 
 }  // namespace edgecross::platform

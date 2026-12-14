@@ -57,7 +57,9 @@ struct LinkState {
     };
     Phase phase = Phase::disconnected;
     std::string peer;     // what to call the other device; empty while disconnected
-    bool locked = false;  // the pointer stays on the device it is on
+    // Whether the pointer stays on the device it is on. Unknown on a controlled
+    // device until the other one says so; versions without the lock never do.
+    std::optional<bool> locked;
 
     friend bool operator==(const LinkState&, const LinkState&) = default;
 };

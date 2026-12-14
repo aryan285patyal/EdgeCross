@@ -21,7 +21,7 @@ inline constexpr std::size_t controlled_inbox_capacity = 4096;
 class Controlled final : private DeviceLinkHandler {
 public:
     Controlled(DeviceInfo self, ControlledInbox& inbox, PeerLink& link, InputSink& sink, MonitorSource monitors,
-               StatusReport report, LinkStateReport state_report = {});
+               StatusReport report, LinkStateReport state_report = [](const LinkState&) {});
 
     // Waits up to `wait` for something to happen, then handles everything
     // that is waiting. Exceptions from the sink pass through; call stop() then.

@@ -52,7 +52,7 @@ public:
     // Without a layout, only hotkeys switch between the devices.
     Controller(DeviceInfo self, ControllerInbox& inbox, PeerLink& link, RemoteModeControl& capture,
                MonitorSource monitors, std::optional<LayoutConfig> layout, StatusReport report,
-               LinkStateReport state_report = {});
+               LinkStateReport state_report = [](const LinkState&) {});
 
     // Waits up to `wait` for something to happen, then handles everything
     // that is waiting.

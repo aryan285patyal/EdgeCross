@@ -10,7 +10,16 @@ using namespace edgecross;
 
 namespace {
 
-HWND tray_window() { return FindWindowW(L"EdgeCrossTray", nullptr); }
+// Of this process only: the developer's own engine may be running too.
+HWND tray_window() {
+    HWND window = nullptr;
+    while ((window = FindWindowExW(nullptr, window, L"EdgeCrossTray", nullptr)) != nullptr) {
+        DWORD process = 0;
+        GetWindowThreadProcessId(window, &process);
+        if (process == GetCurrentProcessId()) break;
+    }
+    return window;
+}
 
 }  // namespace
 
@@ -35,6 +44,15 @@ TEST(WindowsTray, TellsWhenTheSessionEnds) {
     EXPECT_EQ(ended, 0);
     SendMessageW(tray_window(), WM_ENDSESSION, TRUE, 0);
     EXPECT_EQ(ended, 1);
+}
+
+TEST(WindowsTray, QuitsWhenAnotherProgramClosesIt) {
+    std::atomic<int> quits{0};
+    const auto tray = platform::make_tray(
+        [&](core::TrayAction action) { quits += action == core::TrayAction::quit ? 1 : 100; }, [] {});
+    SendMessageW(tray_window(), WM_CLOSE, 0, 0);
+    EXPECT_EQ(quits, 1);
+    EXPECT_NE(tray_window(), nullptr);  // until the engine has ended
 }
 
 TEST(WindowsTray, AClickOnTheIconOpensTheSettings) {

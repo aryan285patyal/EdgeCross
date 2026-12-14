@@ -22,6 +22,9 @@ namespace {
 constexpr wchar_t window_class[] = L"EdgeCrossTray";
 constexpr UINT icon_message = WM_APP + 1;    // something happened to the icon
 constexpr UINT refresh_message = WM_APP + 2;  // show() was called
+constexpr UINT end_message = WM_APP + 3;
+constexpr UINT_PTR try_again_timer = 1;
+constexpr UINT try_again_milliseconds = 2000;
 constexpr UINT icon_id = 1;
 
 std::system_error last_error(const char* what) {
@@ -86,7 +89,7 @@ public:
     }
 
     ~WindowsTray() override {
-        PostMessageW(window_, WM_CLOSE, 0, 0);
+        PostMessageW(window_, end_message, 0, 0);
         thread_.join();
     }
 
@@ -142,13 +145,17 @@ private:
 
     // Returns whether Windows has nothing left to do.
     bool handle(HWND window, UINT message, WPARAM wparam, LPARAM lparam) {
-        if (message == task_bar_created_) {
-            added_ = false;  // the new task bar knows nothing about the icon
+        if (message == task_bar_created_) {  // also when only its scaling changed
             refresh(window);
             return true;
         }
         switch (message) {
-            case refresh_message: refresh(window); return true;
+            case refresh_message:
+            case WM_TIMER: refresh(window); return true;
+            case end_message: DestroyWindow(window); return true;
+            case WM_CLOSE:  // another program asks EdgeCross to end
+                on_action_(core::TrayAction::quit);
+                return true;
             case WM_SETTINGCHANGE:  // perhaps the theme
             case WM_DPICHANGED: refresh(window); return false;
             case icon_message:
@@ -195,13 +202,15 @@ private:
         data.hIcon = icon;
         const std::wstring tip = to_wide("EdgeCross: " + view.status);
         tip.copy(data.szTip, std::size(data.szTip) - 1);  // Windows shows no more than this
-        if (added_) {
-            Shell_NotifyIconW(NIM_MODIFY, &data);
-        } else if (Shell_NotifyIconW(NIM_ADD, &data)) {
-            added_ = true;
+        // Ask every time instead of remembering: the task bar forgets the icon
+        // when it restarts, and while it is busy it may add one and still fail.
+        if (Shell_NotifyIconW(NIM_MODIFY, &data) || Shell_NotifyIconW(NIM_ADD, &data)) {
+            KillTimer(window, try_again_timer);
             data.uVersion = NOTIFYICON_VERSION_4;
             Shell_NotifyIconW(NIM_SETVERSION, &data);
-        }  // else there is no task bar yet; it will announce itself
+        } else {  // no task bar yet, or it is too busy
+            SetTimer(window, try_again_timer, try_again_milliseconds, nullptr);
+        }
         if (icon_ != nullptr) DestroyIcon(icon_);
         icon_ = icon;
     }
@@ -233,7 +242,6 @@ private:
     HWND window_ = nullptr;  // set before the constructor returns
     // Only used on the tray's thread:
     UINT task_bar_created_ = 0;
-    bool added_ = false;
     HICON icon_ = nullptr;
 };
 

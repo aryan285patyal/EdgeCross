@@ -37,6 +37,7 @@ void run_controller(const core::LinkConfig& config, const core::ConnectTo& peer,
     core::Controller controller({config.device_name, EDGECROSS_VERSION}, inbox, link, *capture, platform.monitors,
                                 config.layout, host.report, host.state_changed);
 
+    host.state_changed({});
     host.report("Connecting to " + peer.host + ", UDP port " + std::to_string(peer.port) + ".");
     auto next_attempt = std::chrono::steady_clock::now();
     while (!host.stop_requested()) {

@@ -22,6 +22,7 @@ void print_line(const std::string& text);
 struct LinkHost {
     std::function<bool()> stop_requested;
     core::StatusReport report;
+    // Called for the first time when the link is up and waits for the other PC.
     core::LinkStateReport state_changed = [](const core::LinkState&) {};
     // Returns once whether to lock the pointer, after the user asked for it.
     std::function<std::optional<bool>()> take_lock_request = [] { return std::optional<bool>(); };

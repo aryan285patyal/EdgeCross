@@ -360,7 +360,7 @@ TEST_F(ControlTest, AFailedAttemptIsReported) {
 
 TEST_F(ControlTest, BothDevicesKnowHowTheLinkIsDoing) {
     using Phase = LinkState::Phase;
-    EXPECT_EQ(windows_state, LinkState{});
+    EXPECT_EQ(windows_state, LinkState{});  // nothing reported yet
     connect();
     EXPECT_EQ(windows_state, (LinkState{Phase::connected, "Ubuntu", false}));
     EXPECT_EQ(ubuntu_state, (LinkState{Phase::connected, "Windows", false}));
@@ -376,7 +376,7 @@ TEST_F(ControlTest, BothDevicesKnowHowTheLinkIsDoing) {
     run();
     windows_link.close(CloseReason::normal);
     run();
-    EXPECT_EQ(windows_state, LinkState{});
+    EXPECT_EQ(windows_state, (LinkState{Phase::disconnected, "", false}));
     EXPECT_EQ(ubuntu_state, LinkState{});
 }
 
@@ -385,27 +385,27 @@ TEST_F(ControlTest, BothDevicesCanLockThePointerAndSeeTheLock) {
     controller.set_locked(true);
     run();
     EXPECT_TRUE(capture.switch_.locked());
-    EXPECT_TRUE(windows_state.locked);
-    EXPECT_TRUE(ubuntu_state.locked);
+    EXPECT_EQ(windows_state.locked, true);
+    EXPECT_EQ(ubuntu_state.locked, true);
     controlled.request_lock(false);
     run();
     EXPECT_FALSE(capture.switch_.locked());
-    EXPECT_FALSE(windows_state.locked);
-    EXPECT_FALSE(ubuntu_state.locked);
+    EXPECT_EQ(windows_state.locked, false);
+    EXPECT_EQ(ubuntu_state.locked, false);
     controlled.request_lock(true);
     run();
     EXPECT_TRUE(capture.switch_.locked());
-    EXPECT_TRUE(ubuntu_state.locked);
+    EXPECT_EQ(ubuntu_state.locked, true);
 }
 
 TEST_F(ControlTest, ALockFromBeforeTheConnectionIsKnownOnBothDevices) {
     capture.switch_.on_key(hid::scroll_lock, true);
     capture.switch_.on_key(hid::scroll_lock, false);
     run();
-    EXPECT_TRUE(windows_state.locked);
+    EXPECT_EQ(windows_state.locked, true);
     connect();
-    EXPECT_TRUE(windows_state.locked);
-    EXPECT_TRUE(ubuntu_state.locked);
+    EXPECT_EQ(windows_state.locked, true);
+    EXPECT_EQ(ubuntu_state.locked, true);
 }
 
 TEST_F(ControlTest, AskingForALockWithoutAConnectionDoesNothing) {

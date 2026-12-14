@@ -72,13 +72,16 @@ std::optional<core::HidUsage> key_usage(const KBDLLHOOKSTRUCT& key) {
     return core::hid_usage_from_scancode(scancode, extended);
 }
 
-// The hook sees this like a key press of the user.
-void press_scroll_lock() {
+// Marks the key presses that only change Scroll Lock's light.
+constexpr ULONG_PTR light_only = 0x45434C4B;
+
+void switch_scroll_lock_light() {
     INPUT inputs[2]{};
     for (INPUT& input : inputs) {
         input.type = INPUT_KEYBOARD;
         input.ki.wVk = VK_SCROLL;
         input.ki.wScan = static_cast<WORD>(MapVirtualKeyW(VK_SCROLL, MAPVK_VK_TO_VSC));
+        input.ki.dwExtraInfo = light_only;
     }
     inputs[1].ki.dwFlags = KEYEVENTF_KEYUP;
     SendInput(2, inputs, sizeof(INPUT));
@@ -190,6 +193,7 @@ struct WindowsCapture::Impl final : core::CaptureListener {
     // light, so the lock has to follow.
 
     Verdict handle_key(const KBDLLHOOKSTRUCT& key) {
+        if (key.dwExtraInfo == light_only) return Verdict::pass;  // see set_locked()
         const bool ignored = (key.flags & LLKHF_INJECTED) != 0 && !options_.accept_injected;
         const auto usage = key_usage(key);
         if (usage && (!ignored || usage == core::hid::scroll_lock)) {
@@ -346,7 +350,9 @@ void WindowsCapture::disallow_remote_mode() {
 
 void WindowsCapture::set_locked(bool locked) {
     impl_->post([impl = impl_.get(), locked] {
-        if (impl->switch_.locked() != locked) press_scroll_lock();
+        if (impl->switch_.locked() == locked) return;
+        impl->switch_.set_locked(locked);
+        switch_scroll_lock_light();  // Windows may refuse this while an elevated app is in front
     });
 }
 

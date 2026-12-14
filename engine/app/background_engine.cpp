@@ -47,13 +47,9 @@ public:
         tray_ = tray;
         if (tray_ != nullptr) tray_->show(core::tray_view(status_));
     }
-    [[nodiscard]] bool locked() const {
-        const std::lock_guard lock(mutex_);
-        return status_.link.locked;
-    }
 
 private:
-    mutable std::mutex mutex_;
+    std::mutex mutex_;
     core::EngineStatus status_;
     core::Tray* tray_ = nullptr;
 };
@@ -101,14 +97,14 @@ public:
     void run() {
         while (!stop_.requested()) {
             if (std::error_code ignored; !fs::exists(link_file_, ignored)) {
-                status_.update([](core::EngineStatus& status) { status.set_up = false; });
+                status_.update([](core::EngineStatus& status) {
+                    status.set_up = false;
+                    status.problem.clear();
+                });
                 wait(look_for_link_file_interval);
                 continue;
             }
-            status_.update([](core::EngineStatus& status) {
-                status.set_up = true;
-                status.problem.clear();
-            });
+            status_.update([](core::EngineStatus& status) { status.set_up = true; });
             run_once();
         }
     }
@@ -121,26 +117,33 @@ private:
             run_link(load_link_config(link_file_),
                      {[this] { return stop_.requested(); }, report_,
                       [this](const core::LinkState& state) {
-                          status_.update([&](core::EngineStatus& status) { status.link = state; });
+                          status_.update([&](core::EngineStatus& status) {
+                              status.link = state;
+                              status.problem.clear();
+                          });
                       },
                       [this] { return requests_.take_lock(); }});
             return;
         } catch (const std::exception& error) {
-            print_line(error.what());
+            report_(error.what());
             problem = describe_link_failure(error);
         }
+        requests_.take_try_again();  // an old one
         status_.update([&](core::EngineStatus& status) {
             status.link = {};
             status.problem = problem.text;
         });
-        requests_.take_try_again();  // an old one
         wait(problem.temporary ? std::optional(retry_interval) : std::nullopt);
     }
 
     // Ends early when the user wants to try again or stop.
     void wait(std::optional<std::chrono::steady_clock::duration> duration) {
         const auto start = std::chrono::steady_clock::now();
-        while (!stop_.requested() && !requests_.take_try_again()) {
+        while (!stop_.requested()) {
+            if (requests_.take_try_again()) {
+                status_.update([](core::EngineStatus& status) { status.problem.clear(); });
+                return;
+            }
             if (duration && std::chrono::steady_clock::now() - start >= *duration) return;
             std::this_thread::sleep_for(100ms);
         }
@@ -160,7 +163,8 @@ void run_link_and_tray(const fs::path& link_file, StopRequest& stop) {
 
     const auto on_action = [&](core::TrayAction action) {
         switch (action) {
-            case core::TrayAction::toggle_lock: requests.lock(!status.locked()); break;
+            case core::TrayAction::lock: requests.lock(true); break;
+            case core::TrayAction::unlock: requests.lock(false); break;
             case core::TrayAction::try_again: requests.try_again(); break;
             case core::TrayAction::open_settings: {
                 std::string notice;

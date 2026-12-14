@@ -9,7 +9,8 @@ Controller::Controller(DeviceInfo self, ControllerInbox& inbox, PeerLink& link, 
                        LinkStateReport state_report)
     : name_(self.name), inbox_(inbox), capture_(capture), monitors_(std::move(monitors)), layout_(std::move(layout)),
       sender_(link), link_(std::move(self), link, *this, std::move(report)),
-      state_report_(state_report ? std::move(state_report) : [](const LinkState&) {}) {
+      state_report_(std::move(state_report)) {
+    state_.locked = false;  // the capture tells about a lock at the start
     capture_.disallow_remote_mode();  // until the other device is connected
 }
 
@@ -50,7 +51,7 @@ void Controller::on_ready(const DeviceInfo& peer) {
     peer_name_ = display_name(peer);
     link_.report_connected(peer);
     link_.send_monitors(monitors_());
-    link_.send_lock(state_.locked);
+    link_.send_lock(*state_.locked);
     set_phase(LinkState::Phase::connected);
 }
 
