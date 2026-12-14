@@ -39,7 +39,8 @@ Verdict FakeCapture::decide(const core::InputEvent& event) {
             } else if constexpr (std::is_same_v<Event, core::MotionEvent>) {
                 return move(e.dx, e.dy);
             } else {
-                return move(e.x - cursor_.x, e.y - cursor_.y);
+                static_assert(std::is_same_v<Event, core::PositionEvent>);
+                return switch_.on_other();  // a mouse reports movement, never positions
             }
         },
         event);
@@ -60,6 +61,7 @@ Verdict FakeCapture::move(double dx, double dy) {
 void FakeCapture::allow_remote_mode(std::shared_ptr<const core::Layout> layout) {
     const std::lock_guard lock(mutex_);
     switch_.allow(std::move(layout));
+    printer_.print("ready");
 }
 
 void FakeCapture::disallow_remote_mode() {

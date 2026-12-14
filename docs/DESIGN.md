@@ -35,7 +35,7 @@
 | D23 | Monitor changes | Auto-adjust: other monitors stay put, the missing one is removed, and a popup explains which edges changed. Each monitor's position is remembered and restored when it reconnects. |
 | D24 | Popups | Native OS notification to get attention; clicking it opens a small custom window with details and a "Fix it" button. |
 | D25 | Easy internet mode (future) | Embed Tailscale via **`libtailscale`**: an "Enable internet mode" button plus a one-time browser sign-in; no separate Tailscale install. |
-| D26 | Logs and privacy | Rotating local logs, an **"Export diagnostics"** button, **no telemetry**. Logs **never** record key presses or clipboard contents, only events like "key event sent". |
+| D26 | Logs and privacy | Rotating local logs, an **"Export diagnostics"** button, **no telemetry**. Logs **never** record key presses or clipboard contents, only events like "key event sent". The one exception is `--fake-input`, a test mode that prints the input it receives ([testing.md](testing.md)). |
 
 ## 3. Technical decisions
 

@@ -77,11 +77,12 @@ jobs:
           ENGINE_BIN: ${{ github.workspace }}/${{ matrix.engine_bin }}
         run: ${{ matrix.python }} tools/end_to_end_test.py -v
 
-      # The real target is 10 ms; shared CI machines are too slow to judge that.
+      # The real target is 10 ms; shared CI machines are too unsteady to judge
+      # that, so this only catches big mistakes, such as waiting for a timer.
       - name: Latency script
         env:
           ENGINE_BIN: ${{ github.workspace }}/${{ matrix.engine_bin }}
-        run: ${{ matrix.python }} tools/latency.py --samples 200 --target 100
+        run: ${{ matrix.python }} tools/latency.py --samples 200 --target 40
 
       # ---------- UI (Electron + React) ----------
       - uses: actions/setup-node@v7

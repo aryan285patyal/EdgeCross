@@ -21,6 +21,7 @@ protected:
         const Monitor monitor = fake_monitors().front();
         capture.allow_remote_mode(std::make_shared<const Layout>(
             std::vector<PlacedMonitor>{{this_device, monitor, {0, 0}}, {other_device, monitor, {508, 0}}}));
+        EXPECT_EQ(printed_lines(out), Lines{"ready"});
     }
 
     std::ostringstream out;

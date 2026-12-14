@@ -84,12 +84,12 @@ int be_controlled(const core::LinkConfig& config, const core::ListenOn& listen) 
     net::QuicLink link(config, [&](core::LinkEvent event) { inbox.push(std::move(event)); });
     core::Controlled controlled({config.device_name, EDGECROSS_VERSION}, inbox, link, desktop, fake_device_monitors,
                                 status_printer());
-    std::cout << "Waiting for the other PC on UDP port " + std::to_string(listen.port) + ".\n" << std::flush;
+    print_line("Waiting for the other PC on UDP port " + std::to_string(listen.port) + ".");
     std::atomic<bool> input_ended{false};
     const InputReader reader(input_ended, [](const std::string&) {});
     while (!input_ended.load()) controlled.run_once(10ms);
     controlled.stop(core::CloseReason::normal);
-    std::cout << "Stopped." << std::endl;
+    print_line("Stopped.");
     return exit_code::ok;
 }
 

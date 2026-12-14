@@ -74,6 +74,12 @@ int run(const core::LinkConfig& config) {
         throw std::runtime_error("Windows can only control the other PC for now: use \"connect\" in the link file");
     }
 
+    std::cout << "  Ctrl+Alt+F12  control the other PC, or come back\n"
+              << (config.layout ? "  Scroll Lock   keep the cursor on the PC it is on\n"
+                                : "  There is no \"layout\" in the link file, so screen edges do not switch.\n")
+              << "  Ctrl+C        stop (only while controlling this PC)\n"
+              << std::endl;
+
     const StopRequest stop;  // destroyed last: closing the window waits until the cursor is back
     const auto start_capture = [&](core::CaptureListener& listener) {
         platform::CaptureOptions options;
@@ -141,7 +147,7 @@ int link_command(std::span<char* const> args) {
     }
     const bool fake_input = args.size() == 2 && std::string_view(args[1]) == "--fake-input";
     if (args.size() != 1 && !fake_input) {
-        std::cerr << "edgecross-engine --link: needs exactly one link file\n\n";
+        std::cerr << "edgecross-engine --link: needs one link file and takes no option but --fake-input\n\n";
         print_usage(std::cerr);
         return exit_code::usage;
     }

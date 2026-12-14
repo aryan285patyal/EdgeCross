@@ -2,12 +2,16 @@
 
 #include <functional>
 #include <memory>
+#include <string>
 
 #include "edgecross/core/link_config.hpp"
 #include "edgecross/core/peer_link.hpp"
 #include "edgecross/core/remote_mode.hpp"
 
 namespace edgecross::app {
+
+// Prints a line as one piece, because other threads may print at the same time.
+void print_line(const std::string& text);
 
 // Prints each message, but not the same one over and over while the other
 // device is away.

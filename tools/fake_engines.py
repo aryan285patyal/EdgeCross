@@ -83,26 +83,28 @@ class Engine:
         self._process.stdin.flush()
 
     def wait_for(self, wanted, timeout=10.0):
-        """Returns the next event that is, or for which, `wanted`; skips others."""
+        """Skips events until the one that is wanted, and returns it. `wanted` is
+        its text, or a function that says whether a text is the wanted one."""
         matches = wanted if callable(wanted) else lambda text: text == wanted
         deadline = time.monotonic() + timeout
         while True:
             try:
                 event = self._events.get(timeout=max(0.0, deadline - time.monotonic()))
             except queue.Empty:
-                raise TimeoutError(f"{self.name} did not print {wanted!r}. Its last lines:\n" +
-                                   "\n".join(self.output[-20:])) from None
+                raise self._missing(wanted) from None
             if matches(event.text):
                 return event
 
-    def wait_for_status(self, text, count=1, timeout=10.0):
-        """Waits until the engine has printed `count` lines that contain `text`."""
+    def wait_for_status(self, text, timeout=10.0):
+        """Waits until the engine has printed a message that contains `text`."""
         deadline = time.monotonic() + timeout
-        while sum(text in line for line in self.output if not line.startswith("fake ")) < count:
+        while not any(text in line for line in list(self.output)):
             if time.monotonic() > deadline:
-                raise TimeoutError(f"{self.name} did not print {text!r}. Its last lines:\n" +
-                                   "\n".join(self.output[-20:]))
+                raise self._missing(text)
             time.sleep(0.01)
+
+    def _missing(self, wanted):
+        return TimeoutError(f"{self.name} did not print {wanted!r}. Its last lines:\n" + "\n".join(self.output[-20:]))
 
     def events(self):
         """The texts of all fake events so far, also those wait_for() took."""
@@ -153,7 +155,7 @@ class FakePair:
         try:
             self.start_ubuntu()
             self.windows = self._start("windows")
-            self.windows.wait_for_status("Monitors of ubuntu")
+            self.windows.wait_for("ready")
         except BaseException:
             self.__exit__()
             raise

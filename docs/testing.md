@@ -33,7 +33,8 @@ python tools/latency.py
 This measures the engines' own share: the time from the moment an event is
 captured on one engine until it comes out of the other. The target for the MVP
 is **under 10 ms on a LAN** (D20); the script fails if more than 5% of the events
-take longer (`--target` changes the limit).
+take longer or get lost, judging mouse movement and keys separately (`--target`
+changes the limit).
 
 To include your network, run this on the other PC (on Ubuntu, with its firewall
 on, first `sudo ufw allow 24851/udp`):
@@ -48,10 +49,12 @@ and then this one, with the other PC's address:
 python tools/latency.py --peer 192.168.1.20
 ```
 
-It adds the time one way to that PC, taken as half of a round trip. Not included
-is what the systems themselves need, from the mouse to the hook and from GNOME
-to the screen: they need that without EdgeCross, too. `--capture-test` prints
-how long the Windows hook takes ([windows-capture.md](windows-capture.md)).
+It adds the time one way to that PC, taken as half of a round trip.
+
+Two parts of the real way are missing, because fake input skips them: the
+Windows hook, whose time `--capture-test` prints
+([windows-capture.md](windows-capture.md)), and handing the input to GNOME
+through libei, which nothing measures yet.
 
 ## Fake input by hand
 
@@ -82,11 +85,13 @@ compared.
 |------|------------|
 | `captured <event>` | the connecting PC, for every line it performed |
 | `local <event>` | the connecting PC, if its own programs see the event |
+| `ready` | the connecting PC, when the other one is connected and switching works |
 | `control remote`, `control local` | the connecting PC, when control switches |
 | `error <text>` | the connecting PC, for a line it does not understand |
 | `<event>` | the listening PC, for every event it receives. Exact positions are `move_to <x> <y>` |
 
-Both engines stop when their standard input ends.
+Both engines stop when their standard input ends. Events still under way at that
+moment may not arrive, so wait for the last one first.
 
 A listening engine with fake input prints **every key it receives**. Never
 connect one to a PC on which you type anything private.

@@ -15,6 +15,7 @@ namespace edgecross::platform {
 // goes to the other one. Prints:
 //   captured <event>   each event, when the script's hand made it
 //   local <event>      what the programs on this machine see of it
+//   ready              the other machine is connected, so switching works now
 //   control remote     the other machine is controlled now
 //   control local      this machine is controlled again
 // Thread-safe.
