@@ -72,6 +72,18 @@ std::optional<core::HidUsage> key_usage(const KBDLLHOOKSTRUCT& key) {
     return core::hid_usage_from_scancode(scancode, extended);
 }
 
+// The hook sees this like a key press of the user.
+void press_scroll_lock() {
+    INPUT inputs[2]{};
+    for (INPUT& input : inputs) {
+        input.type = INPUT_KEYBOARD;
+        input.ki.wVk = VK_SCROLL;
+        input.ki.wScan = static_cast<WORD>(MapVirtualKeyW(VK_SCROLL, MAPVK_VK_TO_VSC));
+    }
+    inputs[1].ki.dwFlags = KEYEVENTF_KEYUP;
+    SendInput(2, inputs, sizeof(INPUT));
+}
+
 std::uint64_t now_ticks() {
     LARGE_INTEGER ticks;
     QueryPerformanceCounter(&ticks);
@@ -262,6 +274,7 @@ struct WindowsCapture::Impl final : core::CaptureListener {
         listener_.on_leave_remote_mode(at);
     }
 
+    void on_lock_changed(bool locked) override { listener_.on_lock_changed(locked); }
     void forward(const core::InputEvent& event) override { listener_.forward(event); }
 
     // The capture the hook procedures report to (they have no user data).
@@ -329,6 +342,12 @@ void WindowsCapture::allow_remote_mode(std::shared_ptr<const core::Layout> layou
 
 void WindowsCapture::disallow_remote_mode() {
     impl_->post([impl = impl_.get()] { impl->switch_.disallow(); });
+}
+
+void WindowsCapture::set_locked(bool locked) {
+    impl_->post([impl = impl_.get(), locked] {
+        if (impl->switch_.locked() != locked) press_scroll_lock();
+    });
 }
 
 bool WindowsCapture::remote() const noexcept { return impl_->remote_.load(); }

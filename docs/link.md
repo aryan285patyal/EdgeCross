@@ -74,12 +74,16 @@ Ubuntu first. If its firewall is on, allow the port:
 `sudo ufw allow 24850/udp`.
 
 ```sh
-build/linux/engine/app/edgecross-engine --link ~/.config/edgecross/link.json
+build/linux/engine/app/edgecross-engine
 ```
 
 ```powershell
-build\windows\engine\app\Release\edgecross-engine.exe --link $env:APPDATA\EdgeCross\link.json
+build\windows\engine\app\Release\edgecross-engine.exe
 ```
+
+The engine finds the link file in its folder by itself and shows a tray icon
+([background-engine.md](background-engine.md)). To use another file and no tray
+icon, add `--link <file>`.
 
 When Windows prints *Connected to Ubuntu*, press **Ctrl+Alt+F12** to control
 the Ubuntu PC, and again to come back. Ctrl+C stops the engine; on Windows only

@@ -47,6 +47,24 @@ public:
 // Receives sentences about the connection for the user.
 using StatusReport = std::function<void(const std::string&)>;
 
+// How the link is doing, for the tray icon and the UI.
+struct LinkState {
+    enum class Phase {
+        disconnected,
+        connected,    // each device has its own pointer
+        controlling,  // this device's keyboard and mouse control the other one
+        controlled,   // the other way round
+    };
+    Phase phase = Phase::disconnected;
+    std::string peer;     // what to call the other device; empty while disconnected
+    bool locked = false;  // the pointer stays on the device it is on
+
+    friend bool operator==(const LinkState&, const LinkState&) = default;
+};
+
+// Receives the state after every change.
+using LinkStateReport = std::function<void(const LinkState&)>;
+
 // Reads this device's monitors as they are now.
 using MonitorSource = std::function<DeviceMonitors()>;
 
@@ -81,6 +99,7 @@ public:
 
     // Tells the other device about this device's monitors.
     void send_monitors(const DeviceMonitors& monitors);
+    void send_lock(bool locked);
 
 private:
     void end_session();

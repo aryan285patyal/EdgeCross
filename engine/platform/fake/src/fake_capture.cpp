@@ -74,6 +74,13 @@ void FakeCapture::leave_remote_mode() {
     switch_.leave_remote_mode();
 }
 
+void FakeCapture::set_locked(bool locked) {
+    const std::lock_guard lock(mutex_);
+    switch_.set_locked(locked);
+}
+
+void FakeCapture::on_lock_changed(bool locked) { listener_.on_lock_changed(locked); }
+
 void FakeCapture::on_enter_remote_mode(std::optional<core::Point> at) {
     printer_.print("control remote");
     listener_.on_enter_remote_mode(at);

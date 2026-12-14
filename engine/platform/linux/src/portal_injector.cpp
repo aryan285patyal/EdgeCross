@@ -11,6 +11,7 @@
 #include <poll.h>
 
 #include <algorithm>
+#include <functional>
 #include <optional>
 #include <string>
 #include <stdexcept>
@@ -19,6 +20,7 @@
 
 #include "edgecross/platform/evdev_keymap.hpp"
 #include "edgecross/platform/restore_token_file.hpp"
+#include "glib_helpers.hpp"
 
 namespace edgecross::platform {
 
@@ -32,21 +34,13 @@ using Kind = InjectionError::Kind;
 constexpr auto portal_setup_timeout = 30s;
 constexpr auto device_setup_timeout = 5s;
 
-std::string take_error_message(GError* error) {
-    std::string message = error != nullptr ? error->message : "unknown error";
-    if (error != nullptr) g_error_free(error);
-    return message;
-}
-
 // Runs GLib's default main context (where libportal delivers its callbacks)
-// until `finished()` or the deadline. Returns false on timeout.
+// until `finished()` or the deadline.
 template <class Finished>
-bool run_glib_until(Finished finished, Clock::time_point deadline) {
-    while (!finished()) {
-        if (Clock::now() >= deadline) return false;
+void run_glib_until(Finished finished, Clock::time_point deadline) {
+    while (!finished() && Clock::now() < deadline) {
         if (!g_main_context_iteration(nullptr, FALSE)) std::this_thread::sleep_for(10ms);
     }
-    return true;
 }
 
 // One libportal async call. If we stop waiting (timeout or exception), the
@@ -72,9 +66,10 @@ public:
     [[nodiscard]] static GAsyncReadyCallback callback() noexcept { return &done; }
     [[nodiscard]] gpointer callback_data() const noexcept { return pending_; }
 
-    // Returns the result, or nullptr if the deadline passed first.
-    GAsyncResult* wait_until(Clock::time_point deadline) {
-        run_glib_until([this] { return pending_->result != nullptr; }, deadline);
+    // Returns the result, or nullptr if the deadline passed or the caller
+    // cancelled first.
+    GAsyncResult* wait_until(Clock::time_point deadline, const std::function<bool()>& cancelled) {
+        run_glib_until([&] { return pending_->result != nullptr || cancelled(); }, deadline);
         return pending_->result;
     }
 
@@ -295,8 +290,9 @@ std::unique_ptr<PortalInjector> PortalInjector::connect(const RestoreTokenFile& 
         XDP_CURSOR_MODE_HIDDEN, XDP_PERSIST_MODE_PERSISTENT,
         saved_token ? saved_token->c_str() : nullptr, create.cancellable(), PortalCall::callback(),
         create.callback_data());
-    GAsyncResult* created = create.wait_until(Clock::now() + portal_setup_timeout);
+    GAsyncResult* created = create.wait_until(Clock::now() + portal_setup_timeout, options.cancelled);
     if (created == nullptr) {
+        if (options.cancelled()) return nullptr;
         throw InjectionError(Kind::portal_unavailable, "The portal did not create a RemoteDesktop session");
     }
     impl->session = xdp_portal_create_remote_desktop_session_finish(impl->portal, created, &error);
@@ -311,8 +307,9 @@ std::unique_ptr<PortalInjector> PortalInjector::connect(const RestoreTokenFile& 
     PortalCall start;
     xdp_session_start(impl->session, nullptr, start.cancellable(), PortalCall::callback(),
                       start.callback_data());
-    GAsyncResult* started = start.wait_until(Clock::now() + options.permission_timeout);
+    GAsyncResult* started = start.wait_until(Clock::now() + options.permission_timeout, options.cancelled);
     if (started == nullptr) {
+        if (options.cancelled()) return nullptr;
         throw InjectionError(Kind::permission_denied,
                              "Nobody answered the remote control permission prompt within " +
                                  std::to_string(options.permission_timeout.count()) + " seconds");

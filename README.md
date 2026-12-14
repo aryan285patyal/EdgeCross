@@ -5,7 +5,8 @@ past the edge of one screen and it appears on the next machine.
 
 > **Status:** early development (v0.0.1). A Windows PC's keyboard and mouse
 > control an Ubuntu PC, switching at the screen edge or with a hotkey
-> ([how to try it](docs/link.md)). Pairing and the desktop UI for it arrive in
+> ([how to try it](docs/link.md)). The engine runs in the background with a
+> [tray icon](docs/background-engine.md). Pairing and the desktop UI for it arrive in
 > the next milestones. See the
 > [issues](https://github.com/aryan285patyal/EdgeCross/issues) for the plan and
 > [docs/DESIGN.md](docs/DESIGN.md) for the design.
@@ -15,7 +16,7 @@ past the edge of one screen and it appears on the next machine.
 ```
 engine/       C++20 background engine (CMake + vcpkg)
   core/       logic with no OS code: switching, layout, local API
-  platform/   OS input capture/injection, monitors, clipboard; fake input for tests
+  platform/   OS input capture/injection, monitors, tray, autostart; fake input for tests
   net/        QUIC transport, discovery, pairing
   ipc/        local API server for the UI (named pipe / Unix socket)
   app/        the edgecross-engine executable
@@ -32,7 +33,8 @@ docs/         design and architecture notes
 Requirements: CMake 3.25+, [vcpkg](https://vcpkg.io) (`VCPKG_ROOT` set), and
 MSVC (Visual Studio 2022+ C++ tools) on Windows or GCC 13+/Clang 17+ with Ninja
 on Linux. On Linux also install the input injection libraries:
-`sudo apt install pkg-config libei-dev libportal-dev`.
+`sudo apt install pkg-config libei-dev libportal-dev` (the tests also need
+`dbus-daemon`, which Ubuntu Desktop includes).
 
 The first configure builds the dependencies, including OpenSSL for the encrypted
 connection, and takes several minutes. On Windows keep `VCPKG_ROOT` short, such
@@ -46,6 +48,10 @@ ctest --preset windows
 
 Run it: `build/windows/engine/app/Release/edgecross-engine.exe`
 (Linux: `build/linux/engine/app/edgecross-engine`).
+
+It runs in the background and shows a tray icon;
+[docs/background-engine.md](docs/background-engine.md) explains that and how to
+start it whenever you sign in.
 
 To test two engines on one computer without hardware, or to measure the delay,
 see [docs/testing.md](docs/testing.md).

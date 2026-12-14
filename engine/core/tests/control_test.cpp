@@ -28,6 +28,7 @@ public:
     void allow_remote_mode(std::shared_ptr<const Layout> layout) override { switch_.allow(std::move(layout)); }
     void disallow_remote_mode() override { switch_.disallow(); }
     void leave_remote_mode() override { switch_.leave_remote_mode(); }
+    void set_locked(bool locked) override { switch_.set_locked(locked); }
 
     void press_hotkey() {
         for (bool pressed : {true, false}) {
@@ -78,20 +79,24 @@ protected:
     std::uint64_t connections = 0;
     std::vector<std::string> windows_reports;
     std::vector<std::string> ubuntu_reports;
+    LinkState windows_state;
+    LinkState ubuntu_state;
 
     FakePeerLink windows_link;
     ControllerInbox controller_inbox{64};
     FakeCapture capture{controller_inbox};
     Controller controller{DeviceInfo{"Windows", "0.1.0"}, controller_inbox, windows_link, capture,
                           [this] { return windows_monitors; }, layout,
-                          [this](const std::string& text) { windows_reports.push_back(text); }};
+                          [this](const std::string& text) { windows_reports.push_back(text); },
+                          [this](const LinkState& state) { windows_state = state; }};
 
     FakePeerLink ubuntu_link;
     ControlledInbox controlled_inbox{64};
     FakeInputSink sink;
     Controlled controlled{DeviceInfo{"Ubuntu", "0.1.0"}, controlled_inbox, ubuntu_link, sink,
                           [this] { return ubuntu_monitors; },
-                          [this](const std::string& text) { ubuntu_reports.push_back(text); }};
+                          [this](const std::string& text) { ubuntu_reports.push_back(text); },
+                          [this](const LinkState& state) { ubuntu_state = state; }};
 };
 
 class IgnoreMessages final : public LinkSessionHandler {
@@ -351,4 +356,60 @@ TEST_F(ControlTest, AFailedAttemptIsReported) {
     controller_inbox.on_link_event({7, LinkClosed{std::nullopt, "nothing answers at 10.0.0.2"}});
     run();
     EXPECT_TRUE(contains(windows_reports, "Not connected: nothing answers at 10.0.0.2."));
+}
+
+TEST_F(ControlTest, BothDevicesKnowHowTheLinkIsDoing) {
+    using Phase = LinkState::Phase;
+    EXPECT_EQ(windows_state, LinkState{});
+    connect();
+    EXPECT_EQ(windows_state, (LinkState{Phase::connected, "Ubuntu", false}));
+    EXPECT_EQ(ubuntu_state, (LinkState{Phase::connected, "Windows", false}));
+    capture.press_hotkey();
+    run();
+    EXPECT_EQ(windows_state.phase, Phase::controlling);
+    EXPECT_EQ(ubuntu_state.phase, Phase::controlled);
+    capture.press_hotkey();
+    run();
+    EXPECT_EQ(windows_state.phase, Phase::connected);
+    EXPECT_EQ(ubuntu_state.phase, Phase::connected);
+    capture.press_hotkey();
+    run();
+    windows_link.close(CloseReason::normal);
+    run();
+    EXPECT_EQ(windows_state, LinkState{});
+    EXPECT_EQ(ubuntu_state, LinkState{});
+}
+
+TEST_F(ControlTest, BothDevicesCanLockThePointerAndSeeTheLock) {
+    connect();
+    controller.set_locked(true);
+    run();
+    EXPECT_TRUE(capture.switch_.locked());
+    EXPECT_TRUE(windows_state.locked);
+    EXPECT_TRUE(ubuntu_state.locked);
+    controlled.request_lock(false);
+    run();
+    EXPECT_FALSE(capture.switch_.locked());
+    EXPECT_FALSE(windows_state.locked);
+    EXPECT_FALSE(ubuntu_state.locked);
+    controlled.request_lock(true);
+    run();
+    EXPECT_TRUE(capture.switch_.locked());
+    EXPECT_TRUE(ubuntu_state.locked);
+}
+
+TEST_F(ControlTest, ALockFromBeforeTheConnectionIsKnownOnBothDevices) {
+    capture.switch_.on_key(hid::scroll_lock, true);
+    capture.switch_.on_key(hid::scroll_lock, false);
+    run();
+    EXPECT_TRUE(windows_state.locked);
+    connect();
+    EXPECT_TRUE(windows_state.locked);
+    EXPECT_TRUE(ubuntu_state.locked);
+}
+
+TEST_F(ControlTest, AskingForALockWithoutAConnectionDoesNothing) {
+    controlled.request_lock(true);
+    run();
+    EXPECT_FALSE(capture.switch_.locked());
 }

@@ -41,7 +41,7 @@ jobs:
       # ---------- Engine (C++) ----------
       - name: Install Linux build tools
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y ninja-build pkg-config libei-dev libportal-dev
+        run: sudo apt-get update && sudo apt-get install -y ninja-build pkg-config libei-dev libportal-dev dbus-daemon
 
       - name: Read vcpkg baseline
         id: vcpkg
@@ -76,6 +76,11 @@ jobs:
         env:
           ENGINE_BIN: ${{ github.workspace }}/${{ matrix.engine_bin }}
         run: ${{ matrix.python }} tools/end_to_end_test.py -v
+
+      - name: Background engine test (the engine as it runs after the login)
+        env:
+          ENGINE_BIN: ${{ github.workspace }}/${{ matrix.engine_bin }}
+        run: ${{ matrix.python }} tools/background_engine_test.py -v
 
       # The real target is 10 ms; shared CI machines are too unsteady to judge
       # that, so this only catches big mistakes, such as waiting for a timer.

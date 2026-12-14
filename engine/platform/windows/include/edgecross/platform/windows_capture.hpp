@@ -48,6 +48,8 @@ public:
     void leave_remote_mode() override;
     void allow_remote_mode(std::shared_ptr<const core::Layout> layout) override;
     void disallow_remote_mode() override;
+    // Presses Scroll Lock if needed, so that its light always shows the lock.
+    void set_locked(bool locked) override;
 
     [[nodiscard]] bool remote() const noexcept;
     [[nodiscard]] core::CaptureStats stats() const;

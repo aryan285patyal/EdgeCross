@@ -82,7 +82,16 @@ function handleTheme(): void {
   })
 }
 
-void app.whenReady().then(() => {
+/** The tray's "Open settings" starts the app again; then show the open window. */
+function showWindow(): void {
+  const [window] = BrowserWindow.getAllWindows()
+  if (!window) return
+  if (window.isMinimized()) window.restore()
+  window.show()
+  window.focus()
+}
+
+function start(): void {
   handleTheme()
   handleWindowControls()
   ipcMain.handle('engine:get-snapshot', () => snapshot())
@@ -97,7 +106,14 @@ void app.whenReady().then(() => {
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()
   })
-})
+}
+
+if (app.requestSingleInstanceLock()) {
+  app.on('second-instance', showWindow)
+  void app.whenReady().then(start)
+} else {
+  app.quit()
+}
 
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit()

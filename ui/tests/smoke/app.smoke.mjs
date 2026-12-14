@@ -43,7 +43,7 @@ async function waitFor(description, check, timeoutMs = 15_000) {
 }
 
 // 1. Engine
-const engine = spawn(engineBin, ['--endpoint', endpoint], { stdio: ['ignore', 'pipe', 'inherit'] })
+const engine = spawn(engineBin, ['--api-only', '--endpoint', endpoint], { stdio: ['ignore', 'pipe', 'inherit'] })
 children.push(engine)
 let engineOutput = ''
 engine.stdout.on('data', (chunk) => (engineOutput += chunk))
@@ -192,15 +192,26 @@ for (const screen of ['Settings', 'Layout', 'Devices']) {
 await app.resizePage()
 passed('every screen fits into the smallest window')
 
-// 5. The theme is remembered
+// 5. "Open settings" in the tray menu, while the app is already open
+const second = spawn(electronBin, appArgs, {
+  cwd: uiDir,
+  stdio: 'ignore',
+  env: { ...process.env, EDGECROSS_ENDPOINT: endpoint }
+})
+children.push(second)
+await waitFor('the second start to end', () => second.exitCode !== null)
+check('a second start leaves it to the open window', (await app.text()).includes('Engine connected'))
+
+// 6. The theme is remembered
 await app.close()
 passed('closing the window ends the app')
+check('the engine keeps running without the window', engine.exitCode === null)
 app = await openApp()
 // Not the theme of the system, so this cannot pass by accident.
 await waitFor('the remembered theme', async () => (await shownTheme()) === otherTheme)
 passed('the theme is remembered after a restart')
 
-// 6. The engine stops
+// 7. The engine stops
 await waitFor('"Engine connected"', async () => /Engine connected/.test(await app.text()))
 engine.kill()
 await waitFor('"Engine not running"', async () => /Engine not running/.test(await app.text()))

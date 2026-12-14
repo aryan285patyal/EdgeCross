@@ -22,12 +22,16 @@ public:
         std::optional<Point> at;
     };
     struct Left {};
-    using Event = std::variant<InputEvent, Entered, Left, LinkEvent>;
+    struct LockChanged {
+        bool locked;
+    };
+    using Event = std::variant<InputEvent, Entered, Left, LockChanged, LinkEvent>;
 
     explicit ControllerInbox(std::size_t capacity = 4096) : queue_(capacity) {}
 
     void on_enter_remote_mode(std::optional<Point> at) override { queue_.push(Entered{at}); }
     void on_leave_remote_mode(std::optional<Point>) override { queue_.push(Left{}); }
+    void on_lock_changed(bool locked) override { queue_.push(LockChanged{locked}); }
     void forward(const InputEvent& event) override { queue_.push(event); }
     void on_link_event(LinkEvent event) { queue_.push(std::move(event)); }
 
@@ -47,7 +51,8 @@ class Controller final : private DeviceLinkHandler {
 public:
     // Without a layout, only hotkeys switch between the devices.
     Controller(DeviceInfo self, ControllerInbox& inbox, PeerLink& link, RemoteModeControl& capture,
-               MonitorSource monitors, std::optional<LayoutConfig> layout, StatusReport report);
+               MonitorSource monitors, std::optional<LayoutConfig> layout, StatusReport report,
+               LinkStateReport state_report = {});
 
     // Waits up to `wait` for something to happen, then handles everything
     // that is waiting.
@@ -56,6 +61,9 @@ public:
     // Takes control back and closes the connection.
     void stop();
 
+    // Locks the pointer to the device it is on, or unlocks it.
+    void set_locked(bool locked) { capture_.set_locked(locked); }
+
 private:
     void handle(const ControllerInbox::Event& event);
     void on_ready(const DeviceInfo& peer) override;
@@ -63,6 +71,7 @@ private:
     void on_message(const v1::DatagramMessage& message) override;
     void on_disconnected() override;
     void on_peer_monitors(const DeviceMonitors& theirs);
+    void set_phase(LinkState::Phase phase);
 
     const std::string name_;
     ControllerInbox& inbox_;
@@ -71,6 +80,8 @@ private:
     std::optional<LayoutConfig> layout_;
     InputSender sender_;
     DeviceLink link_;
+    LinkStateReport state_report_;
+    LinkState state_;
     std::string peer_name_;
     bool peer_exact_pointer_ = false;
 };

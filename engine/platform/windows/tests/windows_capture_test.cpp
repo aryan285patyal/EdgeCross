@@ -27,6 +27,7 @@ class RecordingListener : public core::CaptureListener {
 public:
     void on_enter_remote_mode(std::optional<core::Point>) override {}
     void on_leave_remote_mode(std::optional<core::Point>) override {}
+    void on_lock_changed(bool) override {}
     void forward(const core::InputEvent& event) override {
         const std::lock_guard lock(mutex_);
         events_.push_back(event);

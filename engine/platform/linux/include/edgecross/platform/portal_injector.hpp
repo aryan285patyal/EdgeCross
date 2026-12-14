@@ -1,6 +1,7 @@
 #pragma once
 
 #include <chrono>
+#include <functional>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -59,6 +60,8 @@ struct ConnectOptions {
     // Also share the monitors (a screen cast nobody watches). Spike option to
     // find out whether GNOME then offers an absolute pointer.
     bool share_monitors = false;
+    // Checked while waiting for GNOME and the user, so that EdgeCross can stop.
+    std::function<bool()> cancelled = [] { return false; };
 };
 
 // Injects input on GNOME/Wayland through the XDG RemoteDesktop portal and libei.
@@ -67,6 +70,7 @@ public:
     // Opens a RemoteDesktop session (GNOME shows its permission prompt unless
     // the saved restore token is still valid), saves the new restore token,
     // connects libei and waits for its input devices. Throws InjectionError.
+    // Returns nullptr if options.cancelled() ended the wait.
     static std::unique_ptr<PortalInjector> connect(const RestoreTokenFile& tokens,
                                                    const ConnectOptions& options);
 

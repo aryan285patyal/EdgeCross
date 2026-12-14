@@ -64,5 +64,6 @@ void uninstall() { set_handler(SIG_DFL); }
 StopRequest::StopRequest() { install(); }
 StopRequest::~StopRequest() { uninstall(); }
 bool StopRequest::requested() const noexcept { return stop_requested.load(); }
+void StopRequest::request() noexcept { stop_requested.store(true); }
 
 }  // namespace edgecross::app
