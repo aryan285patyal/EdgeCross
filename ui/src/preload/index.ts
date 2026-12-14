@@ -2,16 +2,32 @@
 // typed API instead of giving the page access to Node or Electron.
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
 import type { EngineSnapshot } from '../shared/engine-status'
+import type { ThemeChoice } from '../shared/theme'
+
+/** Calls `listener` with every message on `channel`. Returns an unsubscribe function. */
+function subscribe<T>(channel: string, listener: (value: T) => void): () => void {
+  const handler = (_event: IpcRendererEvent, value: T): void => listener(value)
+  ipcRenderer.on(channel, handler)
+  return () => ipcRenderer.removeListener(channel, handler)
+}
 
 const api = {
   getEngineSnapshot: (): Promise<EngineSnapshot> => ipcRenderer.invoke('engine:get-snapshot'),
 
   /** Calls `listener` on every engine status change. Returns an unsubscribe function. */
-  onEngineSnapshot: (listener: (snapshot: EngineSnapshot) => void): (() => void) => {
-    const handler = (_event: IpcRendererEvent, snapshot: EngineSnapshot): void => listener(snapshot)
-    ipcRenderer.on('engine:snapshot', handler)
-    return () => ipcRenderer.removeListener('engine:snapshot', handler)
-  }
+  onEngineSnapshot: (listener: (snapshot: EngineSnapshot) => void): (() => void) =>
+    subscribe('engine:snapshot', listener),
+
+  getTheme: (): Promise<ThemeChoice> => ipcRenderer.invoke('theme:get'),
+  /** Applies the theme and remembers it. */
+  setTheme: (theme: ThemeChoice): Promise<void> => ipcRenderer.invoke('theme:set', theme),
+
+  minimizeWindow: (): void => ipcRenderer.send('window:minimize'),
+  toggleMaximizeWindow: (): void => ipcRenderer.send('window:toggle-maximize'),
+  closeWindow: (): void => ipcRenderer.send('window:close'),
+  isWindowMaximized: (): Promise<boolean> => ipcRenderer.invoke('window:is-maximized'),
+  onWindowMaximized: (listener: (maximized: boolean) => void): (() => void) =>
+    subscribe('window:maximized', listener)
 }
 
 contextBridge.exposeInMainWorld('edgecross', api)

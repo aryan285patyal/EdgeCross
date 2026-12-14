@@ -70,6 +70,8 @@ npm run typecheck
 With the engine running, the window shows **Engine connected** and the engine
 version; without it, **Engine not running**.
 
+[ui/README.md](ui/README.md) explains the design and the shared components.
+
 **Ubuntu 24.04+ (development only):** Ubuntu restricts the user namespaces
 Electron's sandbox uses, so the Electron binary in `node_modules` may refuse to
 start. Give its sandbox helper the permissions it expects (once per

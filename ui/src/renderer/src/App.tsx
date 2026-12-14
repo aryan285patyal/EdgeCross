@@ -1,71 +1,66 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import type { EngineSnapshot } from '@shared/engine-status'
+import { EngineBadge } from './components/EngineBadge'
+import { Icon } from './components/Icon'
+import { useEngineSnapshot, useTheme, type Theme } from './hooks'
+import { DevicesScreen } from './screens/DevicesScreen'
+import { LayoutScreen } from './screens/LayoutScreen'
+import { SettingsScreen } from './screens/SettingsScreen'
+import { TitleBar } from './TitleBar'
 
-function useEngineSnapshot(): EngineSnapshot | null {
-  const [snapshot, setSnapshot] = useState<EngineSnapshot | null>(null)
-  useEffect(() => {
-    let active = true
-    void window.edgecross.getEngineSnapshot().then((initial) => {
-      if (active) setSnapshot(initial)
-    })
-    const unsubscribe = window.edgecross.onEngineSnapshot(setSnapshot)
-    return () => {
-      active = false
-      unsubscribe()
-    }
-  }, [])
-  return snapshot
+const screenTitles = { devices: 'Devices', layout: 'Layout', settings: 'Settings' }
+type ScreenId = keyof typeof screenTitles
+const screenIds = Object.keys(screenTitles) as ScreenId[]
+
+interface ScreenProps {
+  id: ScreenId
+  snapshot: EngineSnapshot | null
+  theme: Theme | null
 }
 
-function EngineCard({ snapshot }: { snapshot: EngineSnapshot }): React.JSX.Element {
-  const { status, endpoint } = snapshot
-  switch (status.state) {
-    case 'connected':
-      return (
-        <section className="card" data-state="connected">
-          <span className="dot" aria-hidden />
-          <div>
-            <h2>Engine connected</h2>
-            <p className="detail">Version {status.version}</p>
-          </div>
-        </section>
-      )
-    case 'not-running':
-      return (
-        <section className="card" data-state="not-running">
-          <span className="dot" aria-hidden />
-          <div>
-            <h2>Engine not running</h2>
-            <p className="detail">
-              Start <code>edgecross-engine</code>. This screen updates on its own.
-            </p>
-            <p className="hint" title={status.reason}>
-              Looking for it at <code>{endpoint}</code>
-            </p>
-          </div>
-        </section>
-      )
-    case 'connecting':
-      return (
-        <section className="card" data-state="connecting">
-          <span className="dot" aria-hidden />
-          <div>
-            <h2>Connecting to engine…</h2>
-          </div>
-        </section>
-      )
+function Screen({ id, snapshot, theme }: ScreenProps): React.JSX.Element | null {
+  switch (id) {
+    case 'devices':
+      return snapshot && <DevicesScreen snapshot={snapshot} />
+    case 'layout':
+      return <LayoutScreen />
+    case 'settings':
+      return theme && <SettingsScreen theme={theme} />
   }
 }
 
 export default function App(): React.JSX.Element {
+  const [current, setCurrent] = useState<ScreenId>('devices')
   const snapshot = useEngineSnapshot()
+  const theme = useTheme()
+
   return (
-    <main className="app">
-      <header>
-        <h1>EdgeCross</h1>
-        <p className="tagline">One keyboard and mouse, every screen.</p>
-      </header>
-      {snapshot ? <EngineCard snapshot={snapshot} /> : null}
-    </main>
+    <div className="frame">
+      <TitleBar />
+      <div className="workspace" id="workspace">
+        <div className="side">
+          <nav>
+            {screenIds.map((id) => (
+              <button
+                key={id}
+                type="button"
+                aria-current={id === current ? 'page' : undefined}
+                onClick={() => setCurrent(id)}
+              >
+                <Icon name={id} />
+                {screenTitles[id]}
+              </button>
+            ))}
+          </nav>
+          <div role="status">{snapshot ? <EngineBadge status={snapshot.status} /> : null}</div>
+        </div>
+        <main className="panel">
+          <div className="screen" key={current}>
+            <h1>{screenTitles[current]}</h1>
+            <Screen id={current} snapshot={snapshot} theme={theme} />
+          </div>
+        </main>
+      </div>
+    </div>
   )
 }

@@ -1,0 +1,43 @@
+.choice-group {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.choice-group legend {
+  margin-bottom: 6px;
+  padding: 0;
+  font-size: var(--text-small);
+  font-weight: 550;
+}
+
+.choices {
+  display: inline-flex;
+  border: 1px solid var(--control-line);
+  border-radius: var(--radius-small);
+  background: var(--field);
+}
+
+.choices label {
+  position: relative;
+}
+
+.choices span {
+  display: block;
+  padding: 6px 16px;
+  border-radius: calc(var(--radius-small) - 1px); /* inside the border */
+}
+
+.choices label:hover span {
+  background: color-mix(in srgb, var(--field) 90%, var(--ink));
+}
+
+.choices label :checked + span {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.choices :focus-visible + span {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}

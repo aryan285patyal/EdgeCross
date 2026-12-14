@@ -1,0 +1,42 @@
+/* A keycap: pressing it moves the top down onto its side. */
+.button {
+  --top: var(--key);
+  --side: var(--key-side);
+  min-height: 34px;
+  margin-bottom: 3px; /* room for the side */
+  padding: 5px 14px;
+  border: 1px solid var(--side);
+  border-radius: var(--radius-small);
+  background: var(--top);
+  box-shadow: 0 3px 0 var(--side);
+  font-weight: 550;
+  white-space: nowrap;
+  transition:
+    transform 60ms ease-out,
+    box-shadow 60ms ease-out;
+}
+
+.button[data-variant='primary'] {
+  --top: var(--accent);
+  --side: var(--accent-side);
+  color: var(--on-accent);
+}
+
+.button[data-variant='danger'] {
+  --top: var(--bad);
+  --side: var(--bad-side);
+  color: var(--on-bad);
+}
+
+.button:hover:enabled {
+  background: color-mix(in srgb, var(--top) 92%, var(--ink));
+}
+
+.button:active:enabled {
+  transform: translateY(3px);
+  box-shadow: 0 0 0 var(--side);
+}
+
+.button:disabled {
+  opacity: 0.5;
+}

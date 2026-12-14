@@ -1,0 +1,38 @@
+.dialog-backdrop {
+  position: fixed;
+  inset: var(--title-bar-height) 0 0;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  overflow: auto;
+  background: var(--backdrop);
+}
+
+.dialog {
+  display: grid;
+  gap: 16px;
+  width: min(480px, 100%);
+  padding: 24px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-large);
+  background: var(--card);
+  box-shadow: var(--shadow);
+  animation: dialog-in 140ms ease-out;
+}
+
+.dialog:focus-visible {
+  outline: none; /* the focus is only here to read the dialog from its start */
+}
+
+.dialog footer {
+  display: flex;
+  gap: 10px;
+  justify-content: flex-end;
+}
+
+@keyframes dialog-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}

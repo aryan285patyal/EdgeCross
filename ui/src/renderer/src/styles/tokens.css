@@ -1,0 +1,47 @@
+/* Every color, size and font of the app. Each color has a light and a dark
+   value; which one applies follows the color scheme that the main process sets
+   (src/main/index.ts). tokens.test.ts checks that text stays readable. */
+:root {
+  color-scheme: light dark;
+
+  /* Surfaces, from the back to the front */
+  --desk: light-dark(#d9dde3, #1e2026);
+  --panel: light-dark(#eff1f4, #282b33);
+  --card: light-dark(#ffffff, #31353f);
+  --field: light-dark(#f6f7f9, #23262d);
+  --line: light-dark(#d3d8df, #414652);
+  --control-line: light-dark(#7c8494, #8b92a1);
+
+  /* Text */
+  --ink: light-dark(#1b1e25, #eef0f4);
+  --muted: light-dark(#505766, #b1b7c4);
+
+  /* Buttons are keycaps: a top and a darker side below it */
+  --key: light-dark(#ffffff, #434854);
+  --key-side: light-dark(#a9b0bc, #14161a);
+  --accent: light-dark(#2746d8, #9db0ff);
+  --accent-side: light-dark(#142a94, #5468c4);
+  --on-accent: light-dark(#ffffff, #141a33);
+  --bad-side: light-dark(#7d1714, #b0524c);
+  --on-bad: light-dark(#ffffff, #33100e);
+
+  /* Status */
+  --ok: light-dark(#0f7a4d, #58d39c);
+  --wait: light-dark(#8f5c00, #f2bd57);
+  --bad: light-dark(#b3261e, #ff9a92);
+
+  --font: 'Instrument Sans Variable', sans-serif;
+  --font-mono: 'JetBrains Mono Variable', monospace; /* addresses and commands */
+  --text-small: 0.8125rem;
+  --text-body: 0.9375rem;
+  --text-heading: 1.0625rem;
+  --text-title: 1.75rem;
+
+  --radius-small: 6px;
+  --radius: 10px;
+  --radius-large: 16px;
+
+  --title-bar-height: 40px;
+  --shadow: 0 24px 60px rgb(0 0 0 / 35%);
+  --backdrop: rgb(10 12 16 / 50%);
+}

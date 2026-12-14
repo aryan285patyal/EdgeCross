@@ -9,6 +9,8 @@ export default defineConfig({
     resolve: {
       alias: { '@shared': resolve(__dirname, 'src/shared') }
     },
-    plugins: [react()]
+    plugins: [react()],
+    // Never inline fonts as data: URLs, which the page's security policy blocks.
+    build: { assetsInlineLimit: 0 }
   }
 })
