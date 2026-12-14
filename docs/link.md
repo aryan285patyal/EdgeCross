@@ -134,6 +134,9 @@ what when the PCs connect, and the hotkeys still work.
 
 ### What to check
 
+`python tools/latency.py` measures the delay, also across your network
+([testing.md](testing.md#delay)).
+
 - [ ] Moving, clicking, dragging, scrolling and typing on Ubuntu feel immediate.
 - [ ] A touchpad or high-resolution wheel scrolls smoothly.
 - [ ] Hold Shift, press Ctrl+Alt+F12 to come back, then type on Ubuntu's own

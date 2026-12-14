@@ -47,7 +47,7 @@
 | D28 | Engine ↔ UI | Local **named pipe** (Windows) / **Unix socket** (Linux) carrying newline-delimited **JSON-RPC 2.0**. Nothing is exposed on the network. The OS-free protocol logic lives in `engine/core` (testable anywhere); the transports live in `engine/ipc`. Details: [ipc.md](ipc.md). |
 | D29 | Wire format | **Protobuf** for every message between devices. Devices exchange a protocol version when they connect; incompatible versions are refused with a popup ("Update EdgeCross on Ubuntu"). |
 | D30 | Cursor authority | **The sending device tracks a virtual cursor** across the whole layout, decides edge crossings itself, and tells the receiver the exact position. Falls back to sending movement amounts on platforms that can't place the cursor at an exact position. |
-| D31 | Testing | GoogleTest unit tests for `core`; a fake-input mode running two engines on one machine; CI on Windows and Ubuntu for every pull request; a latency script in `/tools`; a manual hardware checklist (D20) before each release. |
+| D31 | Testing | GoogleTest unit tests for `core`; a fake-input mode running two engines on one machine ([testing.md](testing.md)); CI on Windows and Ubuntu for every pull request; a latency script in `/tools`; a manual hardware checklist (D20) before each release. |
 | D20 | MVP done when | Under 10 ms added latency on LAN; no stuck keys after switching mid-keypress; switching works on every layout edge; pairing survives reboots; engine autostarts on both machines; one hour of normal use without crashes. |
 
 ### Repo layout
@@ -56,7 +56,8 @@
 /engine        C++20, CMake + vcpkg
   /core          layout geometry, switching state machine, sessions, and the OS-free
                  half of the local API (JSON-RPC dispatch, per-connection session) (no OS code)
-  /platform      windows/ and linux/: capture, inject, monitors, clipboard (shared interfaces)
+  /platform      windows/ and linux/: capture, inject, monitors, clipboard (shared interfaces);
+                 fake/: simulated input for tests
   /net           QUIC transport, mDNS discovery, pairing
   /ipc           local API transport for the UI (named pipe / Unix socket servers)
   /app           the edgecross-engine executable (argument parsing, signal handling)

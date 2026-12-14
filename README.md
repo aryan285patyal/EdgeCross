@@ -15,7 +15,7 @@ past the edge of one screen and it appears on the next machine.
 ```
 engine/       C++20 background engine (CMake + vcpkg)
   core/       logic with no OS code: switching, layout, local API
-  platform/   OS input capture/injection, monitors, clipboard
+  platform/   OS input capture/injection, monitors, clipboard; fake input for tests
   net/        QUIC transport, discovery, pairing
   ipc/        local API server for the UI (named pipe / Unix socket)
   app/        the edgecross-engine executable
@@ -46,6 +46,9 @@ ctest --preset windows
 
 Run it: `build/windows/engine/app/Release/edgecross-engine.exe`
 (Linux: `build/linux/engine/app/edgecross-engine`).
+
+To test two engines on one computer without hardware, or to measure the delay,
+see [docs/testing.md](docs/testing.md).
 
 To control an Ubuntu PC from a Windows PC, see [docs/link.md](docs/link.md).
 To check that EdgeCross can control an Ubuntu desktop, see

@@ -13,18 +13,19 @@
 
 #include "edgecross/core/link_config.hpp"
 #include "edgecross/core/peer_link.hpp"
-#include "edgecross/net/quic_link.hpp"
 #include "edgecross/version.hpp"
 #include "exit_codes.hpp"
+#include "fake_link.hpp"
+#include "link_runner.hpp"
 #include "stop_request.hpp"
 
 #ifdef _WIN32
-#include "edgecross/core/controller.hpp"
 #include "edgecross/platform/monitors.hpp"
 #include "edgecross/platform/windows_capture.hpp"
 #endif
 #ifdef __linux__
 #include "edgecross/core/controlled.hpp"
+#include "edgecross/net/quic_link.hpp"
 #include "edgecross/platform/monitors.hpp"
 #include "edgecross/platform/portal_injector.hpp"
 #include "edgecross/platform/restore_token_file.hpp"
@@ -38,13 +39,18 @@ namespace {
 using namespace std::chrono_literals;
 
 void print_usage(std::ostream& out) {
-    out << "Usage: edgecross-engine --link <file>\n"
+    out << "Usage: edgecross-engine --link <file> [--fake-input]\n"
            "\n"
            "Connects this PC with the one described in the link file and shares the\n"
            "keyboard and mouse of the Windows PC. Push its cursor past a screen edge, or\n"
            "press Ctrl+Alt+F12 there, to switch between the two PCs. docs/link.md\n"
            "explains the file, the monitor layout and how to make certificates.\n"
-           "Press Ctrl+C to stop.\n";
+           "Press Ctrl+C to stop.\n"
+           "\n"
+           "  --fake-input  For tests: use no real keyboard, mouse or desktop. The PC that\n"
+           "                connects reads input from its standard input, and the one that\n"
+           "                listens prints what it receives, key presses included. Both\n"
+           "                stop when their standard input ends. See docs/testing.md.\n";
 }
 
 core::LinkConfig load_link_config(const std::filesystem::path& path) {
@@ -58,19 +64,9 @@ core::LinkConfig load_link_config(const std::filesystem::path& path) {
     }
 }
 
-// Prints each message, but not the same one over and over while the other
-// device is away.
-core::StatusReport status_printer() {
-    return [last = std::string()](const std::string& text) mutable {
-        if (text == last) return;
-        last = text;
-        std::cout << text << std::endl;
-    };
-}
+// ---------- The real keyboard, mouse and desktop of this PC ----------
 
 #ifdef _WIN32
-
-constexpr auto retry_interval = 2s;
 
 int run(const core::LinkConfig& config) {
     const auto* peer = std::get_if<core::ConnectTo>(&config.role);
@@ -79,33 +75,14 @@ int run(const core::LinkConfig& config) {
     }
 
     const StopRequest stop;  // destroyed last: closing the window waits until the cursor is back
-    core::ControllerInbox inbox;
-    net::QuicLink link(config, [&](core::LinkEvent event) { inbox.on_link_event(std::move(event)); });
-    platform::CaptureOptions options;
-    options.switching = config.switching;
-    platform::WindowsCapture capture(inbox, options);
+    const auto start_capture = [&](core::CaptureListener& listener) {
+        platform::CaptureOptions options;
+        options.switching = config.switching;
+        return std::make_unique<platform::WindowsCapture>(listener, options);
+    };
     // Windows cannot be controlled yet, so nobody will place its pointer.
     const auto monitors = [] { return core::DeviceMonitors{platform::read_monitors(), false}; };
-    core::Controller controller({config.device_name, EDGECROSS_VERSION}, inbox, link, capture, monitors,
-                                config.layout, status_printer());
-
-    std::cout << "Connecting to " << peer->host << ", UDP port " << peer->port << ".\n"
-              << "  Ctrl+Alt+F12  control the other PC, or come back\n"
-              << (config.layout ? "  Scroll Lock   keep the cursor on the PC it is on\n"
-                                : "  There is no \"layout\" in the link file, so screen edges do not switch.\n")
-              << "  Ctrl+C        stop (only while controlling this PC)\n"
-              << std::endl;
-    auto next_attempt = std::chrono::steady_clock::now();
-    while (!stop.requested()) {
-        if (const auto now = std::chrono::steady_clock::now(); !link.active() && now >= next_attempt) {
-            link.connect();
-            next_attempt = now + retry_interval;
-        }
-        controller.run_once(50ms);
-    }
-    controller.stop();
-    std::cout << "Stopped." << std::endl;
-    return exit_code::ok;
+    return run_controller(config, *peer, {start_capture, monitors, [&] { return stop.requested(); }});
 }
 
 #elif defined(__linux__)
@@ -162,13 +139,15 @@ int link_command(std::span<char* const> args) {
         print_usage(std::cout);
         return exit_code::ok;
     }
-    if (args.size() != 1) {
+    const bool fake_input = args.size() == 2 && std::string_view(args[1]) == "--fake-input";
+    if (args.size() != 1 && !fake_input) {
         std::cerr << "edgecross-engine --link: needs exactly one link file\n\n";
         print_usage(std::cerr);
         return exit_code::usage;
     }
     try {
-        return run(load_link_config(args[0]));
+        const core::LinkConfig config = load_link_config(args[0]);
+        return fake_input ? run_with_fake_input(config) : run(config);
     } catch (const std::exception& error) {
         std::cerr << "edgecross-engine --link: " << error.what() << '\n';
         return exit_code::error;

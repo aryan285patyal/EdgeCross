@@ -23,10 +23,12 @@ jobs:
           - name: Windows
             runner: windows-2025-vs2026
             preset: windows
+            python: python
             engine_bin: build/windows/engine/app/Release/edgecross-engine.exe
           - name: Ubuntu 26.04
             runner: ubuntu-26.04
             preset: linux
+            python: python3
             engine_bin: build/linux/engine/app/edgecross-engine
 
     env:
@@ -68,6 +70,18 @@ jobs:
 
       - name: Test engine
         run: ctest --preset ${{ matrix.preset }}
+
+      # ---------- Two engines together, with fake input ----------
+      - name: End-to-end test (two engines on this machine)
+        env:
+          ENGINE_BIN: ${{ github.workspace }}/${{ matrix.engine_bin }}
+        run: ${{ matrix.python }} tools/end_to_end_test.py -v
+
+      # The real target is 10 ms; shared CI machines are too slow to judge that.
+      - name: Latency script
+        env:
+          ENGINE_BIN: ${{ github.workspace }}/${{ matrix.engine_bin }}
+        run: ${{ matrix.python }} tools/latency.py --samples 200 --target 100
 
       # ---------- UI (Electron + React) ----------
       - uses: actions/setup-node@v7
