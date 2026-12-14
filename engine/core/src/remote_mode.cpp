@@ -1,5 +1,7 @@
 #include "edgecross/core/remote_mode.hpp"
 
+#include <utility>
+
 namespace edgecross::core {
 
 std::string describe(const CaptureStats& s) {
@@ -10,18 +12,37 @@ std::string describe(const CaptureStats& s) {
            std::to_string(s.forwarded_wheels) + " wheel events";
 }
 
-RemoteModeSwitch::RemoteModeSwitch(Hotkey hotkey, CaptureListener& listener)
-    : hotkey_(hotkey), listener_(listener) {}
+RemoteModeSwitch::RemoteModeSwitch(SwitchOptions options, CaptureListener& listener)
+    : options_(std::move(options)), listener_(listener) {}
+
+// ---------- Keys and buttons ----------
 
 bool RemoteModeSwitch::held(HidUsage left, HidUsage right) const {
-    return keys_.local[left] || keys_.remote[left] || keys_.local[right] || keys_.remote[right];
+    return keys_down_[left] || keys_down_[right];
 }
 
-bool RemoteModeSwitch::hotkey_modifiers_held() const {
-    return (!hotkey_.ctrl || held(hid::left_ctrl, hid::right_ctrl)) &&
-           (!hotkey_.alt || held(hid::left_alt, hid::right_alt)) &&
-           (!hotkey_.shift || held(hid::left_shift, hid::right_shift)) &&
-           (!hotkey_.meta || held(hid::left_meta, hid::right_meta));
+bool RemoteModeSwitch::modifiers_held(const Hotkey& hotkey) const {
+    return (!hotkey.ctrl || held(hid::left_ctrl, hid::right_ctrl)) &&
+           (!hotkey.alt || held(hid::left_alt, hid::right_alt)) &&
+           (!hotkey.shift || held(hid::left_shift, hid::right_shift)) &&
+           (!hotkey.meta || held(hid::left_meta, hid::right_meta));
+}
+
+// Runs the hotkey that ends with this key, if its modifiers are held.
+bool RemoteModeSwitch::run_hotkey(HidUsage usage) {
+    const auto pressed = [&](const Hotkey& hotkey) { return hotkey.key == usage && modifiers_held(hotkey); };
+    if (options_.to_remote && pressed(*options_.to_remote)) {
+        enter_remote_mode();
+    } else if (options_.to_local && pressed(*options_.to_local)) {
+        leave_remote_mode();
+    } else if (!pressed(options_.toggle)) {
+        return false;
+    } else if (remote_) {
+        leave_remote_mode();
+    } else {
+        enter_remote_mode();
+    }
+    return true;
 }
 
 Verdict RemoteModeSwitch::count(Verdict verdict) {
@@ -62,23 +83,21 @@ Verdict RemoteModeSwitch::decide(HeldControls<N>& held, std::size_t index, bool 
 
 Verdict RemoteModeSwitch::on_key(HidUsage usage, bool pressed) {
     if (usage >= key_count) return on_other();
+    keys_down_[usage] = pressed;
 
-    if (usage == hotkey_.key) {
-        if (hotkey_key_down_) {  // auto-repeat or release of the hotkey
-            if (!pressed) hotkey_key_down_ = false;
-            return count(Verdict::suppress);
-        }
-        if (pressed && hotkey_modifiers_held()) {
-            hotkey_key_down_ = true;
-            if (remote_) {
-                leave_remote_mode();
-            } else {
-                enter_remote_mode();
-            }
-            return count(Verdict::suppress);
-        }
+    if (usage == hid::scroll_lock) {
+        if (pressed && !scroll_lock_down_) locked_ = !locked_;
+        scroll_lock_down_ = pressed;
+        return count(Verdict::pass);
     }
-
+    if (usage == hotkey_down_) {  // auto-repeat or release of a hotkey
+        if (!pressed) hotkey_down_.reset();
+        return count(Verdict::suppress);
+    }
+    if (pressed && run_hotkey(usage)) {
+        hotkey_down_ = usage;
+        return count(Verdict::suppress);
+    }
     return count(decide(keys_, usage, pressed, KeyEvent{usage, pressed}, forwarded_keys_));
 }
 
@@ -89,26 +108,99 @@ Verdict RemoteModeSwitch::on_button(MouseButton button, bool pressed) {
 
 Verdict RemoteModeSwitch::on_other() { return count(remote_ ? Verdict::suppress : Verdict::pass); }
 
-Verdict RemoteModeSwitch::on_motion(int dx, int dy) {
-    if (!remote_) return count(Verdict::pass);
-    forward(MotionEvent{dx, dy}, forwarded_motions_);
-    return count(Verdict::suppress);
-}
-
 Verdict RemoteModeSwitch::on_wheel(int dx, int dy) {
     if (!remote_) return count(Verdict::pass);
     forward(WheelEvent{dx, dy}, forwarded_wheels_);
     return count(Verdict::suppress);
 }
 
-void RemoteModeSwitch::enter_remote_mode() {
-    if (remote_ || !allowed_.load()) return;
-    remote_ = true;
-    mode_switches_.fetch_add(1, std::memory_order_relaxed);
-    listener_.on_remote_mode_changed(true);
+// ---------- The pointer ----------
+
+CrossingRules RemoteModeSwitch::crossing_rules() const {
+    return {!locked_ && buttons_.local.none() && buttons_.remote.none(), options_.dead_corner};
 }
 
-void RemoteModeSwitch::leave_remote_mode() {
+// Where the pointer ends up on the canvas when the mouse moves it from
+// `start` by as much as `from` to `to`.
+CanvasPosition RemoteModeSwitch::moved(const CanvasPosition& start, Point from, Point to) const {
+    const Size scale = layout_->millimetres_per_pixel(local_monitor_);
+    return layout_->move(start, {(to.x - from.x) * scale.width, (to.y - from.y) * scale.height}, crossing_rules());
+}
+
+Verdict RemoteModeSwitch::on_motion(Point from, Point to) {
+    if (remote_) {
+        move_remote_pointer(from, to);
+        return count(Verdict::suppress);
+    }
+    if (!layout_ || !allowed_) return count(Verdict::pass);
+    const auto start = layout_->locate(this_device, from);
+    if (!start) return count(Verdict::pass);  // on a monitor the layout does not have
+    local_monitor_ = start->monitor;
+    const auto target = layout_->locate(this_device, to);
+    if (target && target->monitor == start->monitor) return count(Verdict::pass);
+
+    const CanvasPosition end = moved(*start, from, to);
+    // Between its own monitors this machine moves the pointer itself.
+    if (layout_->device_of(end) == this_device) return count(Verdict::pass);
+    enter_at(end);
+    return count(Verdict::suppress);
+}
+
+void RemoteModeSwitch::move_remote_pointer(Point from, Point to) {
+    if (from == to) return;
+    if (!layout_) {
+        forward(MotionEvent{static_cast<int>(to.x - from.x), static_cast<int>(to.y - from.y)}, forwarded_motions_);
+        return;
+    }
+    const CanvasPosition end = moved(*remote_pointer_, from, to);
+    if (layout_->device_of(end) == this_device) {
+        local_monitor_ = end.monitor;
+        end_remote_mode(layout_->pixel_at(end));
+        return;
+    }
+    remote_pointer_ = end;
+    const Point pixel = layout_->pixel_at(end);
+    forward(PositionEvent{pixel.x, pixel.y}, forwarded_motions_);
+}
+
+// ---------- Switching ----------
+
+void RemoteModeSwitch::allow(std::shared_ptr<const Layout> layout) {
+    leave_remote_mode();  // the pointer's place belongs to the old layout
+    allowed_ = true;
+    layout_ = std::move(layout);
+    remote_pointer_.reset();
+    const auto local = layout_ ? layout_->centre_of(this_device) : std::nullopt;
+    local_monitor_ = local ? local->monitor : 0;
+}
+
+void RemoteModeSwitch::disallow() {
+    leave_remote_mode();
+    allowed_ = false;
+}
+
+void RemoteModeSwitch::enter_remote_mode() {
+    if (remote_ || !allowed_) return;
+    if (!layout_) return start_remote_mode(std::nullopt);
+    // A jump goes to where the pointer was last time.
+    if (!remote_pointer_) remote_pointer_ = layout_->centre_of(other_device);
+    if (remote_pointer_) enter_at(*remote_pointer_);
+}
+
+void RemoteModeSwitch::enter_at(const CanvasPosition& position) {
+    remote_pointer_ = position;
+    start_remote_mode(layout_->pixel_at(position));
+}
+
+void RemoteModeSwitch::start_remote_mode(std::optional<Point> at) {
+    remote_ = true;
+    mode_switches_.fetch_add(1, std::memory_order_relaxed);
+    listener_.on_enter_remote_mode(at);
+}
+
+void RemoteModeSwitch::leave_remote_mode() { end_remote_mode(std::nullopt); }
+
+void RemoteModeSwitch::end_remote_mode(std::optional<Point> at) {
     if (!remote_) return;
     for (std::size_t usage = 0; usage < key_count; ++usage) {
         if (keys_.remote[usage]) {
@@ -124,7 +216,7 @@ void RemoteModeSwitch::leave_remote_mode() {
     }
     remote_ = false;
     mode_switches_.fetch_add(1, std::memory_order_relaxed);
-    listener_.on_remote_mode_changed(false);
+    listener_.on_leave_remote_mode(at);
 }
 
 CaptureStats RemoteModeSwitch::stats() const {

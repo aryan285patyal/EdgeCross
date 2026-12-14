@@ -12,7 +12,13 @@ namespace edgecross::net::testing {
 inline core::LinkConfig test_config(const std::string& self, const std::string& peer,
                                     std::variant<core::ConnectTo, core::ListenOn> role) {
     const std::filesystem::path folder = TEST_CERTIFICATES;
-    return {std::move(role), self, folder / (self + ".crt"), folder / (self + ".key"), folder / (peer + ".crt")};
+    core::LinkConfig config;
+    config.role = std::move(role);
+    config.device_name = self;
+    config.certificate = folder / (self + ".crt");
+    config.private_key = folder / (self + ".key");
+    config.peer_certificate = folder / (peer + ".crt");
+    return config;
 }
 
 }  // namespace edgecross::net::testing

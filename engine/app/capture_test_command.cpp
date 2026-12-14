@@ -10,6 +10,7 @@
 #ifdef _WIN32
 #include <chrono>
 #include <memory>
+#include <optional>
 #include <thread>
 
 #include "edgecross/core/bounded_queue.hpp"
@@ -58,7 +59,8 @@ using InputEventQueue = core::BoundedQueue<core::InputEvent>;
 class QueueingListener final : public core::CaptureListener {
 public:
     explicit QueueingListener(InputEventQueue& queue) : queue_(queue) {}
-    void on_remote_mode_changed(bool) override {}
+    void on_enter_remote_mode(std::optional<core::Point>) override {}
+    void on_leave_remote_mode(std::optional<core::Point>) override {}
     void forward(const core::InputEvent& event) override { queue_.push(event); }
 
 private:

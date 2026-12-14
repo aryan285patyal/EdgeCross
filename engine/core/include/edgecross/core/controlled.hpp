@@ -20,7 +20,8 @@ inline constexpr std::size_t controlled_inbox_capacity = 4096;
 // Call everything from one thread; the inbox may be filled from others.
 class Controlled final : private DeviceLinkHandler {
 public:
-    Controlled(DeviceInfo self, ControlledInbox& inbox, PeerLink& link, InputSink& sink, StatusReport report);
+    Controlled(DeviceInfo self, ControlledInbox& inbox, PeerLink& link, InputSink& sink, MonitorSource monitors,
+               StatusReport report);
 
     // Waits up to `wait` for something to happen, then handles everything
     // that is waiting. Exceptions from the sink pass through; call stop() then.
@@ -37,6 +38,7 @@ private:
 
     ControlledInbox& inbox_;
     InputReceiver receiver_;
+    MonitorSource monitors_;
     DeviceLink link_;
 };
 

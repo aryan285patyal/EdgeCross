@@ -47,6 +47,7 @@ inline constexpr HidUsage right_arrow = 0x4F;
 inline constexpr HidUsage left_arrow = 0x50;
 inline constexpr HidUsage num_lock = 0x53;
 inline constexpr HidUsage keypad_enter = 0x58;
+inline constexpr HidUsage f13 = 0x68;           // F13..F24 are 0x68..0x73
 inline constexpr HidUsage f23 = 0x72;
 inline constexpr HidUsage f24 = 0x73;
 inline constexpr HidUsage left_ctrl = 0xE0;
@@ -79,6 +80,13 @@ struct MotionEvent {
     int dy;
     friend bool operator==(const MotionEvent&, const MotionEvent&) = default;
 };
+// The pointer's new place on the controlled device, in that device's desktop
+// pixels. Used instead of MotionEvent when the monitor layout is known.
+struct PositionEvent {
+    double x;
+    double y;
+    friend bool operator==(const PositionEvent&, const PositionEvent&) = default;
+};
 // Wheel movement in 1/120ths of a click (high-resolution wheels send less than
 // 120). Positive dy scrolls down, positive dx scrolls right.
 struct WheelEvent {
@@ -87,7 +95,7 @@ struct WheelEvent {
     friend bool operator==(const WheelEvent&, const WheelEvent&) = default;
 };
 inline constexpr int wheel_click = 120;
-using InputEvent = std::variant<KeyEvent, ButtonEvent, MotionEvent, WheelEvent>;
+using InputEvent = std::variant<KeyEvent, ButtonEvent, MotionEvent, PositionEvent, WheelEvent>;
 
 // Something that can produce input on this machine: the platform injectors
 // (libei on Linux, later SendInput on Windows) and test fakes.
@@ -95,7 +103,8 @@ class InputSink {
 public:
     virtual ~InputSink() = default;
 
-    // Moves the pointer to (x, y) in desktop logical pixels.
+    // Moves the pointer to (x, y) in desktop logical pixels. Throws
+    // std::out_of_range if that is on no monitor.
     virtual void move_to(double x, double y) = 0;
     // Moves the pointer by (dx, dy) pixels from where it is.
     virtual void move_by(double dx, double dy) = 0;

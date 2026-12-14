@@ -4,14 +4,21 @@
 
 #include <algorithm>
 #include <atomic>
-#include <iterator>
+#include <cmath>
+#include <functional>
 #include <future>
+#include <iterator>
+#include <mutex>
 #include <optional>
 #include <stdexcept>
 #include <system_error>
 #include <thread>
+#include <utility>
+#include <vector>
 
 #include "edgecross/core/scancode.hpp"
+#include "physical_pixels.hpp"
+#include "warp_filter.hpp"
 
 namespace edgecross::platform {
 
@@ -20,9 +27,8 @@ namespace {
 using core::Verdict;
 
 // Thread messages for the hook thread.
-constexpr UINT enter_remote_message = WM_APP + 1;
-constexpr UINT leave_remote_message = WM_APP + 2;
-constexpr UINT apply_cursor_message = WM_APP + 3;  // hide/hold or restore the cursor
+constexpr UINT run_tasks_message = WM_APP + 1;     // see Impl::post()
+constexpr UINT apply_cursor_message = WM_APP + 2;  // hide/hold or restore the cursor
 
 // OCR_HELP is missing from the SDK's OCR_* list.
 constexpr DWORD ocr_help = 32651;
@@ -48,25 +54,11 @@ void hide_system_cursors() {
 // Reloads the user's cursor scheme from the registry.
 void restore_system_cursors() { SystemParametersInfoW(SPI_SETCURSORS, 0, nullptr, 0); }
 
-// Low-level hooks report physical pixels, but the engine is not DPI-aware, so
-// on a scaled display its cursor functions use scaled coordinates. Cursor code
-// switches its thread to per-monitor awareness for its duration so both agree.
-class PhysicalPixels {
-public:
-    PhysicalPixels() : previous_(SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2)) {}
-    ~PhysicalPixels() {
-        if (previous_ != nullptr) SetThreadDpiAwarenessContext(previous_);
-    }
-    PhysicalPixels(const PhysicalPixels&) = delete;
-    PhysicalPixels& operator=(const PhysicalPixels&) = delete;
-
-private:
-    DPI_AWARENESS_CONTEXT previous_;
-};
-
 POINT primary_monitor_centre() {
     return {GetSystemMetrics(SM_CXSCREEN) / 2, GetSystemMetrics(SM_CYSCREEN) / 2};
 }
+
+core::Point to_point(POINT p) { return {static_cast<double>(p.x), static_cast<double>(p.y)}; }
 
 std::optional<core::HidUsage> key_usage(const KBDLLHOOKSTRUCT& key) {
     auto scancode = static_cast<std::uint16_t>(key.scanCode);
@@ -96,9 +88,27 @@ std::uint64_t ticks_per_second() {
 
 struct WindowsCapture::Impl final : core::CaptureListener {
     Impl(core::CaptureListener& listener, CaptureOptions options)
-        : listener_(listener), options_(options), switch_(options.hotkey, *this) {}
+        : listener_(listener), options_(options), switch_(options.switching, *this) {}
+
+    // Runs `task` on the hook thread, soon and in order.
+    void post(std::function<void()> task) {
+        {
+            const std::lock_guard lock(tasks_mutex_);
+            tasks_.push_back(std::move(task));
+        }
+        PostThreadMessageW(thread_id_, run_tasks_message, 0, 0);
+    }
 
     // ---- hook thread ----
+
+    void run_tasks() {
+        std::vector<std::function<void()>> tasks;
+        {
+            const std::lock_guard lock(tasks_mutex_);
+            tasks.swap(tasks_);
+        }
+        for (const auto& task : tasks) task();
+    }
 
     void run(std::promise<DWORD> ready) {
         MSG msg;
@@ -114,11 +124,11 @@ struct WindowsCapture::Impl final : core::CaptureListener {
             ready.set_value(error != 0 ? error : ERROR_HOOK_NOT_INSTALLED);
             return;
         }
+        switch_.set_locked((GetKeyState(VK_SCROLL) & 1) != 0);
         ready.set_value(0);
 
         while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
-            if (msg.message == enter_remote_message) switch_.enter_remote_mode();
-            if (msg.message == leave_remote_message) switch_.leave_remote_mode();
+            if (msg.message == run_tasks_message) run_tasks();
             if (msg.message == apply_cursor_message) apply_cursor_mode();
         }
 
@@ -164,11 +174,15 @@ struct WindowsCapture::Impl final : core::CaptureListener {
 
     // Input another program injected is never captured or forwarded. In remote
     // mode it is still kept from local apps, which must not receive input then.
+    // Scroll Lock is the exception: it always reaches Windows, which changes its
+    // light, so the lock has to follow.
 
     Verdict handle_key(const KBDLLHOOKSTRUCT& key) {
-        if ((key.flags & LLKHF_INJECTED) != 0 && !options_.accept_injected) return switch_.on_other();
-        const bool pressed = (key.flags & LLKHF_UP) == 0;
-        if (const auto usage = key_usage(key)) return switch_.on_key(*usage, pressed);
+        const bool ignored = (key.flags & LLKHF_INJECTED) != 0 && !options_.accept_injected;
+        const auto usage = key_usage(key);
+        if (usage && (!ignored || usage == core::hid::scroll_lock)) {
+            return switch_.on_key(*usage, (key.flags & LLKHF_UP) == 0);
+        }
         return switch_.on_other();  // not a key EdgeCross knows, such as a media key
     }
 
@@ -177,8 +191,8 @@ struct WindowsCapture::Impl final : core::CaptureListener {
         const auto wheel = static_cast<short>(HIWORD(mouse.mouseData));
         switch (message) {
             case WM_MOUSEMOVE: {
-                if (!switch_.remote()) return switch_.on_motion(0, 0);
-                // The would-be position already includes Windows' acceleration.
+                // The would-be position already includes Windows' acceleration,
+                // and may lie past the edge of the screen.
                 // Measure from where the cursor really is (moves are suppressed,
                 // so it only moves when the hold point is set or another program
                 // moves it), not from where it should be.
@@ -187,10 +201,8 @@ struct WindowsCapture::Impl final : core::CaptureListener {
                     const PhysicalPixels physical;
                     GetCursorPos(&current);
                 }
-                const int dx = mouse.pt.x - current.x;
-                const int dy = mouse.pt.y - current.y;
-                if (dx == 0 && dy == 0) return Verdict::suppress;
-                return switch_.on_motion(dx, dy);
+                if (warp_filter_.is_stale(to_point(current), to_point(mouse.pt))) return Verdict::suppress;
+                return switch_.on_motion(to_point(current), to_point(mouse.pt));
             }
             case WM_LBUTTONDOWN: return switch_.on_button(core::MouseButton::left, true);
             case WM_LBUTTONUP: return switch_.on_button(core::MouseButton::left, false);
@@ -217,23 +229,37 @@ struct WindowsCapture::Impl final : core::CaptureListener {
         if (remote == cursor_held_) return;
         const PhysicalPixels physical;
         if (remote) {
-            GetCursorPos(&return_point_);
-            const POINT hold = primary_monitor_centre();  // room to move in every direction
-            SetCursorPos(hold.x, hold.y);
+            warp_cursor(primary_monitor_centre());  // room to move in every direction
             hide_system_cursors();
         } else {
+            warp_cursor(return_point_);  // first, because the next step is slow
             restore_system_cursors();
-            SetCursorPos(return_point_.x, return_point_.y);
         }
         cursor_held_ = remote;
         remote_.store(remote);
     }
 
+    void warp_cursor(POINT to) {
+        POINT old_position{};
+        GetCursorPos(&old_position);
+        if (SetCursorPos(to.x, to.y)) warp_filter_.warped(to_point(old_position));
+    }
+
     // ---- core::CaptureListener (hook thread) ----
 
-    void on_remote_mode_changed(bool remote) override {
+    void on_enter_remote_mode(std::optional<core::Point> at) override {
+        if (!cursor_held_) {  // otherwise the cursor is not back from the last time yet
+            const PhysicalPixels physical;
+            GetCursorPos(&return_point_);
+        }
         PostThreadMessageW(thread_id_, apply_cursor_message, 0, 0);
-        listener_.on_remote_mode_changed(remote);
+        listener_.on_enter_remote_mode(at);
+    }
+
+    void on_leave_remote_mode(std::optional<core::Point> at) override {
+        if (at) return_point_ = {std::lround(at->x), std::lround(at->y)};
+        PostThreadMessageW(thread_id_, apply_cursor_message, 0, 0);
+        listener_.on_leave_remote_mode(at);
     }
 
     void forward(const core::InputEvent& event) override { listener_.forward(event); }
@@ -247,7 +273,10 @@ struct WindowsCapture::Impl final : core::CaptureListener {
     std::thread thread_;
     DWORD thread_id_ = 0;
     bool cursor_held_ = false;  // hook thread only
-    POINT return_point_{};
+    POINT return_point_{};      // where the cursor goes when remote mode ends; hook thread only
+    WarpFilter warp_filter_;    // hook thread only
+    std::mutex tasks_mutex_;
+    std::vector<std::function<void()>> tasks_;
     // Set once the cursor matches the mode, for other threads (switch_ is hook-thread only).
     std::atomic<bool> remote_{false};
     std::atomic<std::uint64_t> calls_{0};
@@ -286,13 +315,20 @@ WindowsCapture::~WindowsCapture() {
     Impl::active.store(nullptr);
 }
 
-void WindowsCapture::enter_remote_mode() { PostThreadMessageW(impl_->thread_id_, enter_remote_message, 0, 0); }
+void WindowsCapture::enter_remote_mode() {
+    impl_->post([impl = impl_.get()] { impl->switch_.enter_remote_mode(); });
+}
 
-void WindowsCapture::leave_remote_mode() { PostThreadMessageW(impl_->thread_id_, leave_remote_message, 0, 0); }
+void WindowsCapture::leave_remote_mode() {
+    impl_->post([impl = impl_.get()] { impl->switch_.leave_remote_mode(); });
+}
 
-void WindowsCapture::allow_remote_mode(bool allowed) {
-    impl_->switch_.allow(allowed);
-    if (!allowed) leave_remote_mode();
+void WindowsCapture::allow_remote_mode(std::shared_ptr<const core::Layout> layout) {
+    impl_->post([impl = impl_.get(), layout = std::move(layout)] { impl->switch_.allow(layout); });
+}
+
+void WindowsCapture::disallow_remote_mode() {
+    impl_->post([impl = impl_.get()] { impl->switch_.disallow(); });
 }
 
 bool WindowsCapture::remote() const noexcept { return impl_->remote_.load(); }

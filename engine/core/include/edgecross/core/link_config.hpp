@@ -2,9 +2,13 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <variant>
+
+#include "edgecross/core/layout.hpp"
+#include "edgecross/core/remote_mode.hpp"
 
 namespace edgecross::core {
 
@@ -31,6 +35,10 @@ struct LinkConfig {
     std::filesystem::path certificate;       // this device's certificate, PEM
     std::filesystem::path private_key;       // its key, PEM
     std::filesystem::path peer_certificate;  // the only certificate accepted from the other device, PEM
+
+    // Only on the device with the keyboard and mouse:
+    std::optional<LayoutConfig> layout;
+    SwitchOptions switching;
 };
 
 // Reads the JSON text of a link file. Relative paths are relative to

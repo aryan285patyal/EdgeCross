@@ -72,3 +72,51 @@ TEST(LinkConfig, ErrorsNameTheProblem) {
     EXPECT_NE(error_of(config_with(R"("connect": ":5000")")).find("connect"), std::string::npos);
     EXPECT_NE(error_of(config_with(R"("connect": "[fe80::1")")).find("connect"), std::string::npos);
 }
+
+TEST(LinkConfig, ReadsTheLayoutAndHotkeys) {
+    const LinkConfig config = parse_link_config(config_with(R"("connect": "ubuntu",
+        "layout": {"dead_corner": 35,
+                   "monitors": [{"device": "Desk", "monitor": "DISPLAY1", "x": 0, "y": 0},
+                                {"device": "Ubuntu", "monitor": "DP-1", "x": 301, "y": -20.5}]},
+        "hotkeys": {"Ubuntu": "Ctrl+Alt+2", "Desk": "Ctrl+Alt+1"})"), folder);
+    ASSERT_TRUE(config.layout);
+    ASSERT_EQ(config.layout->placements.size(), 2u);
+    EXPECT_EQ(config.layout->placements[1].device, "Ubuntu");
+    EXPECT_EQ(config.layout->placements[1].monitor, "DP-1");
+    EXPECT_EQ(config.layout->placements[1].at, (Point{301, -20.5}));
+    EXPECT_EQ(config.switching.dead_corner, 35);
+    EXPECT_EQ(config.switching.to_remote, parse_hotkey("Ctrl+Alt+2"));
+    EXPECT_EQ(config.switching.to_local, parse_hotkey("Ctrl+Alt+1"));
+}
+
+TEST(LinkConfig, TheLayoutAndHotkeysAreOptional) {
+    const LinkConfig config = parse_link_config(config_with(R"("connect": "ubuntu")"), folder);
+    EXPECT_FALSE(config.layout);
+    EXPECT_EQ(config.switching.dead_corner, 20);
+    EXPECT_FALSE(config.switching.to_local);
+    EXPECT_FALSE(config.switching.to_remote);
+}
+
+TEST(LinkConfig, NamesProblemsInTheLayoutAndHotkeys) {
+    const auto error_with = [](const std::string& more) {
+        return error_of(config_with(R"("connect": "ubuntu", )" + more));
+    };
+    EXPECT_EQ(error_with(R"("layout": [])"), "\"layout\" must be a JSON object");
+    EXPECT_EQ(error_with(R"("layout": {})"), "\"layout\" needs a list of \"monitors\"");
+    EXPECT_EQ(error_with(R"("layout": {"monitors": [{"device": "D", "monitor": "M", "x": "0", "y": 0}]})"),
+              "\"x\" in \"layout\" is missing or not a number");
+    EXPECT_EQ(error_with(R"("layout": {"dead_corner": -1,
+                                        "monitors": [{"device": "D", "monitor": "M", "x": 0, "y": 0}]})"),
+              "\"dead_corner\" must not be negative");
+    EXPECT_EQ(error_with(R"("hotkeys": {"Ubuntu": 2})"), "the hotkey for Ubuntu is not a text");
+    EXPECT_EQ(error_with(R"("hotkeys": {"Ubuntu": "2"})"),
+              "the hotkey \"2\" needs at least one of Ctrl, Alt, Shift and Win");
+    EXPECT_EQ(error_with(R"("hotkeys": {"Ubuntu": "Alt+2", "Mac": "Alt+3"})"),
+              "\"hotkeys\" names more than one other PC");
+    EXPECT_EQ(error_with(R"("hotkeys": {"Ubuntu": "Alt+2", "Desk": "Ctrl+Alt+2"})"),
+              "both hotkeys end with the same key");
+    EXPECT_EQ(error_with(R"("hotkeys": {"Ubuntu": "Ctrl+F12"})"),
+              "the hotkey for Ubuntu ends with F12, which Ctrl+Alt+F12 already uses");
+    EXPECT_EQ(error_of(config_with(R"("listen": 1, "hotkeys": {})")),
+              "\"hotkeys\" belongs in the link file of the PC with the keyboard and mouse");
+}

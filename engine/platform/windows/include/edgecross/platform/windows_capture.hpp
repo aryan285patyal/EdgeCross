@@ -8,7 +8,7 @@
 namespace edgecross::platform {
 
 struct CaptureOptions {
-    core::Hotkey hotkey = core::default_remote_hotkey;
+    core::SwitchOptions switching;
     // Also handle input that programs injected (SendInput). Off in real use,
     // so EdgeCross never captures input it or another tool generated; tests
     // turn it on.
@@ -28,8 +28,8 @@ struct HookTiming {
 //
 // In remote mode the cursor is hidden and held at the centre of the primary
 // monitor; each mouse move is turned into a delta from that point, which
-// includes Windows pointer acceleration (D16). Leaving remote mode puts the
-// cursor back where it was and shows it again.
+// includes Windows pointer acceleration (D16). Leaving remote mode shows the
+// cursor again, where it crossed the edge or else where it was before.
 //
 // `listener` is called on the hook thread and must return quickly. Only one
 // WindowsCapture can exist at a time.
@@ -46,7 +46,8 @@ public:
     // Thread-safe; take effect shortly afterwards on the hook thread.
     void enter_remote_mode();  // does nothing while remote mode is not allowed
     void leave_remote_mode() override;
-    void allow_remote_mode(bool allowed) override;
+    void allow_remote_mode(std::shared_ptr<const core::Layout> layout) override;
+    void disallow_remote_mode() override;
 
     [[nodiscard]] bool remote() const noexcept;
     [[nodiscard]] core::CaptureStats stats() const;

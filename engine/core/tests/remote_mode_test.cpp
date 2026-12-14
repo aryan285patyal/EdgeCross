@@ -4,18 +4,12 @@
 
 #include <vector>
 
+#include "recording_listener.hpp"
+
 using namespace edgecross::core;
+using edgecross::core::testing::RecordingListener;
 
 namespace {
-
-class RecordingListener : public CaptureListener {
-public:
-    void on_remote_mode_changed(bool remote) override { modes.push_back(remote); }
-    void forward(const InputEvent& event) override { events.push_back(event); }
-
-    std::vector<bool> modes;
-    std::vector<InputEvent> events;
-};
 
 constexpr HidUsage ctrl = hid::left_ctrl;
 constexpr HidUsage alt = hid::left_alt;
@@ -30,7 +24,7 @@ protected:
     }
 
     RecordingListener listener;
-    RemoteModeSwitch sw{default_remote_hotkey, listener};
+    RemoteModeSwitch sw{{}, listener};
 };
 
 constexpr auto pass = Verdict::pass;
@@ -43,7 +37,7 @@ TEST_F(RemoteModeTest, NormalModePassesEverythingThrough) {
     EXPECT_EQ(sw.on_key(x, false), pass);
     EXPECT_EQ(sw.on_button(MouseButton::left, true), pass);
     EXPECT_EQ(sw.on_button(MouseButton::left, false), pass);
-    EXPECT_EQ(sw.on_motion(5, -3), pass);
+    EXPECT_EQ(sw.on_motion({10, 10}, {15, 7}), pass);
     EXPECT_EQ(sw.on_wheel(0, 120), pass);
     EXPECT_TRUE(listener.events.empty());
     EXPECT_FALSE(sw.remote());
@@ -79,7 +73,7 @@ TEST_F(RemoteModeTest, RemoteModeSuppressesAndForwardsInput) {
     EXPECT_EQ(sw.on_key(x, false), suppress);
     EXPECT_EQ(sw.on_button(MouseButton::right, true), suppress);
     EXPECT_EQ(sw.on_button(MouseButton::right, false), suppress);
-    EXPECT_EQ(sw.on_motion(7, -2), suppress);
+    EXPECT_EQ(sw.on_motion({10, 10}, {17, 8}), suppress);
     EXPECT_EQ(sw.on_wheel(0, 120), suppress);
     EXPECT_EQ(listener.events, (std::vector<InputEvent>{
                                    KeyEvent{x, true}, KeyEvent{x, false},
@@ -159,8 +153,8 @@ TEST_F(RemoteModeTest, StatsCountEventsByKind) {
     sw.on_key(x, true);  // passed
     press_hotkey();       // 4 passed, 2 suppressed, 1 switch
     sw.on_key(hid::a, true);
-    sw.on_motion(1, 1);
-    sw.on_motion(1, 1);
+    sw.on_motion({10, 10}, {11, 11});
+    sw.on_motion({10, 10}, {11, 11});
     sw.on_wheel(0, 120);
     sw.on_button(MouseButton::left, true);
     const CaptureStats stats = sw.stats();
@@ -174,23 +168,22 @@ TEST_F(RemoteModeTest, StatsCountEventsByKind) {
 }
 
 TEST_F(RemoteModeTest, TheHotkeyDoesNothingWhileRemoteModeIsNotAllowed) {
-    sw.allow(false);
+    sw.disallow();
     press_hotkey();
     EXPECT_FALSE(sw.remote());
     EXPECT_TRUE(listener.modes.empty());
     EXPECT_EQ(sw.on_key(x, true), pass);
     EXPECT_EQ(sw.on_key(x, false), pass);
 
-    sw.allow(true);
+    sw.allow(nullptr);
     press_hotkey();
     EXPECT_TRUE(sw.remote());
 }
 
-TEST_F(RemoteModeTest, RemoteModeCanBeLeftAfterItIsDisallowed) {
+TEST_F(RemoteModeTest, DisallowingRemoteModeLeavesIt) {
     sw.enter_remote_mode();
     sw.on_key(x, true);
-    sw.allow(false);
-    sw.leave_remote_mode();
+    sw.disallow();
     EXPECT_FALSE(sw.remote());
     EXPECT_EQ(listener.events, (std::vector<InputEvent>{KeyEvent{x, true}, KeyEvent{x, false}}));
 }

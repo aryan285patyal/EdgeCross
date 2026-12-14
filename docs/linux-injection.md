@@ -26,8 +26,9 @@ real Ubuntu PC, and what the spike found (issue #4).
      rounds libei's discrete scrolling down to whole clicks, which would lose
      the small steps of touchpads and high-resolution wheels.
    - Pointer moves use absolute coordinates when GNOME offers an absolute
-     pointer. Otherwise the pointer is pushed into the top-left corner and then
-     moved relatively, which is exact only without pointer acceleration.
+     pointer. These are GNOME's logical pixels, across all monitors. Otherwise
+     the pointer is pushed into the top-left corner and then moved relatively,
+     which is exact only without pointer acceleration.
 6. If the user stops sharing from GNOME's top bar, or the session ends, libei
    reports a disconnect (or removes the seat), or the portal session sends
    `closed`. The engine then stops with exit code 4 instead of crashing.
@@ -37,7 +38,10 @@ denied, session closed, no devices). For now `--inject-test` turns it into a
 message and an exit code. When the engine starts injecting for real, the same
 error becomes the engine status that the UI shows as a popup (D17).
 
-The code is in `engine/platform/linux/` (portal and libei) and `engine/core/`
+The monitors' names, places and sizes come from GNOME's
+`org.gnome.Mutter.DisplayConfig` D-Bus service, which needs no permission.
+
+The code is in `engine/platform/linux/` (portal, libei and monitors) and `engine/core/`
 (the OS-free key mapping and test script).
 
 ## Running the test
@@ -123,7 +127,21 @@ Build and API facts, checked on Ubuntu 26.04 (WSL):
 - With no portal available, `--inject-test` exits with code 5 and a clear
   message, and does not create the token folder.
 
-Desktop behaviour must be checked on a real GNOME session. Results so far:
+Behaviour of GNOME's compositor, checked with mutter 50.1 running headless with
+two virtual monitors. The portal and its dialog were replaced by a small stand-in
+that asks mutter for the session directly, so the dialog and the token are *not*
+covered:
+
+- GNOME creates an absolute pointer **without** a screen cast, so `--monitors`
+  is not needed. It covers all monitors in logical pixels, also with one of them
+  rotated and scaled to 125%.
+- Positions are exact: a window received the coordinates that were sent.
+- A quarter of a wheel click arrives as 30/120 of a click, and a full click as
+  120/120.
+- `DisplayConfig.GetResources` leaves out virtual monitors, so the monitors are
+  read with `GetCurrentState`, and only the physical sizes with `GetResources`.
+
+The rest must be checked on a real GNOME session. Results so far:
 
 | Check | Result |
 |-------|--------|

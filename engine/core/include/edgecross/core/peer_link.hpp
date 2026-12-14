@@ -8,6 +8,7 @@
 #include <variant>
 
 #include "edgecross/core/link_session.hpp"
+#include "edgecross/core/monitor.hpp"
 
 namespace edgecross::core {
 
@@ -46,6 +47,9 @@ public:
 // Receives sentences about the connection for the user.
 using StatusReport = std::function<void(const std::string&)>;
 
+// Reads this device's monitors as they are now.
+using MonitorSource = std::function<DeviceMonitors()>;
+
 // Receives what a DeviceLink makes of the events.
 class DeviceLinkHandler : public LinkSessionHandler {
 public:
@@ -74,6 +78,9 @@ public:
     // all messages in order and may remember the last one.
     void report(const std::string& text) const { report_(text); }
     void report_connected(const DeviceInfo& peer) const;
+
+    // Tells the other device about this device's monitors.
+    void send_monitors(const DeviceMonitors& monitors);
 
 private:
     void end_session();
