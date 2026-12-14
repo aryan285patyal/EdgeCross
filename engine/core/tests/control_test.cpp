@@ -2,6 +2,8 @@
 // only exists in the test.
 #include <gtest/gtest.h>
 
+#include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -22,11 +24,9 @@ namespace {
 // Stands in for the capture thread: switches modes at once.
 class FakeCapture final : public RemoteModeControl {
 public:
-    explicit FakeCapture(CaptureListener& listener) : switch_({true, true, false, false, hid::f12}, listener) {}
-    void allow_remote_mode(bool allowed) override {
-        switch_.allow(allowed);
-        if (!allowed) switch_.leave_remote_mode();
-    }
+    explicit FakeCapture(CaptureListener& listener) : switch_({}, listener) {}
+    void allow_remote_mode(std::shared_ptr<const Layout> layout) override { switch_.allow(std::move(layout)); }
+    void disallow_remote_mode() override { switch_.disallow(); }
     void leave_remote_mode() override { switch_.leave_remote_mode(); }
 
     void press_hotkey() {
@@ -42,6 +42,8 @@ public:
 
     RemoteModeSwitch switch_;
 };
+
+DeviceMonitors no_monitors() { return {}; }
 
 class ControlTest : public ::testing::Test {
 protected:
@@ -68,6 +70,11 @@ protected:
         return false;
     }
 
+    // The Ubuntu monitor is to the right of the Windows one.
+    DeviceMonitors windows_monitors{{{"DISPLAY1", {0, 0}, {3000, 2000}, {300, 200}}}, true};
+    DeviceMonitors ubuntu_monitors{{{"DP-1", {0, 0}, {2000, 1200}, {500, 300}}}, true};
+    const LayoutConfig layout{{{"Windows", "DISPLAY1", {0, 0}}, {"Ubuntu", "DP-1", {300, 0}}}};
+
     std::uint64_t connections = 0;
     std::vector<std::string> windows_reports;
     std::vector<std::string> ubuntu_reports;
@@ -76,12 +83,14 @@ protected:
     ControllerInbox controller_inbox{64};
     FakeCapture capture{controller_inbox};
     Controller controller{DeviceInfo{"Windows", "0.1.0"}, controller_inbox, windows_link, capture,
+                          [this] { return windows_monitors; }, layout,
                           [this](const std::string& text) { windows_reports.push_back(text); }};
 
     FakePeerLink ubuntu_link;
     ControlledInbox controlled_inbox{64};
     FakeInputSink sink;
     Controlled controlled{DeviceInfo{"Ubuntu", "0.1.0"}, controlled_inbox, ubuntu_link, sink,
+                          [this] { return ubuntu_monitors; },
                           [this](const std::string& text) { ubuntu_reports.push_back(text); }};
 };
 
@@ -109,17 +118,70 @@ TEST_F(ControlTest, InputReachesTheOtherDeviceOnlyBetweenHotkeys) {
     EXPECT_EQ(capture.switch_.on_key(hid::a, true), Verdict::pass);
     EXPECT_EQ(capture.switch_.on_key(hid::a, false), Verdict::pass);
     capture.press_hotkey();
-    capture.switch_.on_motion(4, 2);
+    capture.switch_.on_motion({1500, 1000}, {1540, 1020});
     capture.switch_.on_key(hid::a, true);
     capture.switch_.on_key(hid::a, false);
     run();
-    EXPECT_EQ(sink.calls, (Calls{"move by 4,2", "key 0x04 down", "key 0x04 up"}));
+    EXPECT_EQ(sink.calls, (Calls{"move 1000,600", "move 1016,608", "key 0x04 down", "key 0x04 up"}));
     capture.press_hotkey();
     run();
     sink.calls.clear();
     EXPECT_EQ(capture.switch_.on_key(hid::a, true), Verdict::pass);
     run();
     EXPECT_TRUE(sink.calls.empty());
+}
+
+TEST_F(ControlTest, PushingPastTheEdgeControlsTheOtherDeviceAndComingBackReleasesEverything) {
+    connect();
+    capture.switch_.on_motion({2999, 1000}, {3009, 1000});
+    run();
+    EXPECT_EQ(sink.calls, (Calls{"move 3,400"}));
+    EXPECT_TRUE(contains(windows_reports, "Controlling Ubuntu"));
+    capture.switch_.on_key(hid::a, true);
+    capture.switch_.on_motion({1500, 1000}, {1400, 1000});
+    run();
+    EXPECT_FALSE(capture.switch_.remote());
+    EXPECT_EQ(sink.calls.back(), "key 0x04 up");
+    EXPECT_TRUE(contains(windows_reports, "This device has control again"));
+}
+
+TEST_F(ControlTest, ADeviceThatCannotPlaceItsPointerGetsMovement) {
+    ubuntu_monitors.exact_pointer = false;
+    connect();
+    capture.switch_.on_motion({2999, 1000}, {3009, 1000});
+    capture.switch_.on_motion({1500, 1000}, {1600, 1000});
+    run();
+    EXPECT_EQ(sink.calls, (Calls{"move 3,400", "move by 40,0"}));
+    EXPECT_TRUE(contains(windows_reports, "movement amounts"));
+}
+
+TEST_F(ControlTest, BothDevicesMonitorsAreReported) {
+    connect();
+    EXPECT_TRUE(contains(windows_reports, "Monitors of Windows: DISPLAY1 (300 x 200 mm)."));
+    EXPECT_TRUE(contains(windows_reports, "Monitors of Ubuntu: DP-1 (500 x 300 mm)."));
+}
+
+TEST_F(ControlTest, WithAnUnusableLayoutTheHotkeyStillWorks) {
+    ubuntu_monitors.monitors[0].name = "HDMI-1";
+    connect();
+    EXPECT_TRUE(contains(windows_reports, "Ubuntu has no monitor called \"DP-1\""));
+    capture.switch_.on_motion({2999, 1000}, {3009, 1000});
+    EXPECT_FALSE(capture.switch_.remote());
+    capture.press_hotkey();
+    capture.switch_.on_motion({1500, 1000}, {1504, 1002});
+    run();
+    EXPECT_EQ(sink.calls, (Calls{"move by 4,2"}));
+}
+
+TEST_F(ControlTest, MonitorsAreReadAgainForEveryConnection) {
+    connect();
+    windows_link.cut();
+    run();
+    ubuntu_monitors.monitors[0].pixels = {4000, 2400};
+    connect();
+    capture.switch_.on_motion({2999, 1000}, {3009, 1000});
+    run();
+    EXPECT_EQ(sink.calls, (Calls{"move 7,800"}));
 }
 
 TEST_F(ControlTest, SwitchingBackLeavesNothingHeld) {
@@ -158,11 +220,11 @@ TEST_F(ControlTest, WorksAgainAfterReconnecting) {
     windows_link.cut();
     run();
     connect();
+    sink.calls.clear();
     capture.press_hotkey();
-    capture.switch_.on_motion(1, 0);
     run();
     EXPECT_TRUE(capture.switch_.remote());
-    EXPECT_EQ(sink.calls, (Calls{"move by 1,0"}));
+    EXPECT_EQ(sink.calls, (Calls{"move 1000,600"}));
 }
 
 TEST_F(ControlTest, EventsFromAnEarlierConnectionAreIgnored) {
@@ -179,7 +241,7 @@ TEST_F(ControlTest, AnIncompatibleDeviceIsRefusedOnBothSides) {
     FakeInputSink other_sink;
     std::vector<std::string> reports;
     Controlled newer(DeviceInfo{"Ubuntu", "9.0.0", link_protocol_version + 1}, controlled_inbox, ubuntu_link,
-                     other_sink, [&](const std::string& text) { reports.push_back(text); });
+                     other_sink, no_monitors, [&](const std::string& text) { reports.push_back(text); });
     windows_link.connect_to(ubuntu_link, ++connections);
     for (int i = 0; i < 5; ++i) {
         newer.run_once(0ms);
@@ -241,13 +303,13 @@ TEST(Controlled, StopStillClosesTheConnectionWhenInjectionIsBroken) {
     peer.emit = [](LinkEvent) {};
     ControlledInbox inbox(64);
     link.emit = [&](LinkEvent event) { inbox.push(std::move(event)); };
-    Controlled controlled(DeviceInfo{"Ubuntu", "0.1.0"}, inbox, link, sink, [](const std::string&) {});
+    Controlled controlled(DeviceInfo{"Ubuntu", "0.1.0"}, inbox, link, sink, no_monitors, [](const std::string&) {});
     peer.connect_to(link, 1);
     IgnoreMessages ignore;
     LinkSession session(DeviceInfo{"Windows", "0.1.0"}, peer, ignore);
     session.start();
     InputSender sender(peer);
-    sender.enter();
+    sender.enter(std::nullopt, false);
     sender.send(KeyEvent{hid::a, true});
     controlled.run_once(0ms);
     controlled.stop(CloseReason::injection_unavailable);
@@ -270,8 +332,9 @@ TEST(Controlled, AReportWithAMemorySeesEveryMessage) {
     link.emit = [&](LinkEvent event) { inbox.push(std::move(event)); };
     FakeInputSink sink;
     FakeCapture capture(peer_inbox);
-    Controller windows(DeviceInfo{"Windows", "0.1.0"}, peer_inbox, peer, capture, [](const std::string&) {});
-    Controlled ubuntu(DeviceInfo{"Ubuntu", "0.1.0"}, inbox, link, sink, without_repeats);
+    Controller windows(DeviceInfo{"Windows", "0.1.0"}, peer_inbox, peer, capture, no_monitors, std::nullopt,
+                       [](const std::string&) {});
+    Controlled ubuntu(DeviceInfo{"Ubuntu", "0.1.0"}, inbox, link, sink, no_monitors, without_repeats);
     for (std::uint64_t connection = 1; connection <= 2; ++connection) {
         peer.connect_to(link, connection);
         for (int i = 0; i < 3; ++i) {

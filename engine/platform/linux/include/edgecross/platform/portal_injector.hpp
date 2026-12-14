@@ -80,6 +80,10 @@ public:
     // InjectionError(session_closed) once sharing has stopped.
     void process_events_for(std::chrono::milliseconds duration);
 
+    // Whether move_to() is exact. Without an absolute pointer from GNOME it
+    // moves the pointer from the top-left corner instead.
+    [[nodiscard]] bool exact_pointer() const;
+
     void move_to(double x, double y) override;
     void move_by(double dx, double dy) override;
     void button(core::MouseButton button, bool pressed) override;

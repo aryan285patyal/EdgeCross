@@ -20,10 +20,12 @@
 
 #ifdef _WIN32
 #include "edgecross/core/controller.hpp"
+#include "edgecross/platform/monitors.hpp"
 #include "edgecross/platform/windows_capture.hpp"
 #endif
 #ifdef __linux__
 #include "edgecross/core/controlled.hpp"
+#include "edgecross/platform/monitors.hpp"
 #include "edgecross/platform/portal_injector.hpp"
 #include "edgecross/platform/restore_token_file.hpp"
 #include "injection_failure.hpp"
@@ -39,8 +41,9 @@ void print_usage(std::ostream& out) {
     out << "Usage: edgecross-engine --link <file>\n"
            "\n"
            "Connects this PC with the one described in the link file and shares the\n"
-           "keyboard and mouse of the Windows PC: Ctrl+Alt+F12 there switches between\n"
-           "the two PCs. docs/link.md explains the file and how to make certificates.\n"
+           "keyboard and mouse of the Windows PC. Push its cursor past a screen edge, or\n"
+           "press Ctrl+Alt+F12 there, to switch between the two PCs. docs/link.md\n"
+           "explains the file, the monitor layout and how to make certificates.\n"
            "Press Ctrl+C to stop.\n";
 }
 
@@ -78,11 +81,18 @@ int run(const core::LinkConfig& config) {
     const StopRequest stop;  // destroyed last: closing the window waits until the cursor is back
     core::ControllerInbox inbox;
     net::QuicLink link(config, [&](core::LinkEvent event) { inbox.on_link_event(std::move(event)); });
-    platform::WindowsCapture capture(inbox);
-    core::Controller controller({config.device_name, EDGECROSS_VERSION}, inbox, link, capture, status_printer());
+    platform::CaptureOptions options;
+    options.switching = config.switching;
+    platform::WindowsCapture capture(inbox, options);
+    // Windows cannot be controlled yet, so nobody will place its pointer.
+    const auto monitors = [] { return core::DeviceMonitors{platform::read_monitors(), false}; };
+    core::Controller controller({config.device_name, EDGECROSS_VERSION}, inbox, link, capture, monitors,
+                                config.layout, status_printer());
 
     std::cout << "Connecting to " << peer->host << ", UDP port " << peer->port << ".\n"
               << "  Ctrl+Alt+F12  control the other PC, or come back\n"
+              << (config.layout ? "  Scroll Lock   keep the cursor on the PC it is on\n"
+                                : "  There is no \"layout\" in the link file, so screen edges do not switch.\n")
               << "  Ctrl+C        stop (only while controlling this PC)\n"
               << std::endl;
     auto next_attempt = std::chrono::steady_clock::now();
@@ -120,7 +130,9 @@ int run(const core::LinkConfig& config) {
     }
 
     const StopRequest stop;  // from here on; before, Ctrl+C ends the program at once
-    core::Controlled controlled({config.device_name, EDGECROSS_VERSION}, inbox, link, *injector, status_printer());
+    const auto monitors = [&] { return core::DeviceMonitors{platform::read_monitors(), injector->exact_pointer()}; };
+    core::Controlled controlled({config.device_name, EDGECROSS_VERSION}, inbox, link, *injector, monitors,
+                                status_printer());
     std::cout << "Waiting for the other PC on UDP port " << listen->port << ". Press Ctrl+C to stop." << std::endl;
     try {
         while (!stop.requested()) {

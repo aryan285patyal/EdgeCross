@@ -1,5 +1,6 @@
 #include "edgecross/core/input_link.hpp"
 
+#include <cmath>
 #include <optional>
 #include <stdexcept>
 #include <utility>
@@ -30,20 +31,26 @@ std::optional<MouseButton> from_wire(v1::Button button) {
     }
 }
 
+void write(Point point, v1::Position& out) {
+    out.set_x(point.x);
+    out.set_y(point.y);
+}
+
 }  // namespace
 
 // ---------- InputSender ----------
 
-void InputSender::enter() {
+void InputSender::enter(std::optional<Point> at, bool exact_pointer) {
     active_ = true;
     motion_waiting_ = false;
     ++session_;
     sequence_ = 0;
-    total_dx_ = 0;
-    total_dy_ = 0;
+    send_positions_ = at && exact_pointer;
+    start_ = position_ = at.value_or(Point{});
     v1::StreamMessage message;
     message.mutable_enter()->set_session(session_);
-    send(message);
+    if (at) write(*at, *message.mutable_enter()->mutable_at());
+    send_message(transport_, message);
 }
 
 void InputSender::leave() {
@@ -51,15 +58,17 @@ void InputSender::leave() {
     active_ = false;
     v1::StreamMessage message;
     message.mutable_leave();
-    send(message);
+    send_message(transport_, message);
 }
 
 void InputSender::send(const InputEvent& event) {
     if (!active_) return;
     v1::StreamMessage message;
-    if (const auto* motion = std::get_if<MotionEvent>(&event)) {
-        total_dx_ += motion->dx;
-        total_dy_ += motion->dy;
+    const auto* motion = std::get_if<MotionEvent>(&event);
+    const auto* position = std::get_if<PositionEvent>(&event);
+    if (motion != nullptr || position != nullptr) {
+        position_ = position != nullptr ? Point{position->x, position->y}
+                                        : Point{position_.x + motion->dx, position_.y + motion->dy};
         ++sequence_;
         motion_waiting_ = true;
         return;
@@ -79,7 +88,7 @@ void InputSender::send(const InputEvent& event) {
         message.mutable_key()->set_hid_usage(key->usage);
         message.mutable_key()->set_pressed(key->pressed);
     }
-    send(message);
+    send_message(transport_, message);
 }
 
 void InputSender::flush() {
@@ -90,15 +99,15 @@ void InputSender::flush() {
     transport_.send_datagram(message.SerializeAsString());
 }
 
-void InputSender::send(const v1::StreamMessage& message) {
-    transport_.send_stream(encode_frame(message.SerializeAsString()));
-}
-
 void InputSender::fill(v1::PointerMotion& motion) const {
     motion.set_session(session_);
     motion.set_sequence(sequence_);
-    motion.set_total_dx(total_dx_);
-    motion.set_total_dy(total_dy_);
+    if (send_positions_) {
+        write(position_, *motion.mutable_at());
+    } else {
+        motion.set_total_dx(std::llround(position_.x - start_.x));
+        motion.set_total_dy(std::llround(position_.y - start_.y));
+    }
 }
 
 // ---------- InputReceiver ----------
@@ -138,6 +147,7 @@ void InputReceiver::on_enter(const v1::Enter& enter) {
     sequence_ = 0;
     total_dx_ = 0;
     total_dy_ = 0;
+    if (enter.has_at()) place_pointer(enter.at());
     if (const auto motion = std::exchange(early_motion_, std::nullopt)) on_motion(*motion);
 }
 
@@ -146,9 +156,19 @@ void InputReceiver::disconnect() {
     release_all();
 }
 
+void InputReceiver::place_pointer(const v1::Position& at) {
+    if (!std::isfinite(at.x()) || !std::isfinite(at.y())) return;
+    try {
+        sink_.move_to(at.x(), at.y());
+    } catch (const std::out_of_range&) {
+        // The monitors changed since the other device heard about them.
+    }
+}
+
 void InputReceiver::on_motion(const v1::PointerMotion& motion) {
     if (motion.session() != session_ || motion.sequence() <= sequence_) return;
     sequence_ = motion.sequence();
+    if (motion.has_at()) return place_pointer(motion.at());
     const auto dx = static_cast<double>(motion.total_dx()) - static_cast<double>(total_dx_);
     const auto dy = static_cast<double>(motion.total_dy()) - static_cast<double>(total_dy_);
     total_dx_ = motion.total_dx();

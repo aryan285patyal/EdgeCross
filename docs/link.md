@@ -1,9 +1,10 @@
 # The link between two PCs
 
-This is the first end-to-end path (issue #6): the Windows PC's keyboard and
-mouse control the Ubuntu PC over an encrypted connection. For now each PC reads
-the other's address and certificate from a **link file**. Pairing (issue #10)
-and discovery (issue #11) will replace it.
+The Windows PC's keyboard and mouse control the Ubuntu PC over an encrypted
+connection (issue #6). Push the cursor past a screen edge and it appears on the
+other PC (issue #7). For now each PC reads the other's address and certificate,
+and the monitor layout, from a **link file**. Pairing (issue #10), discovery
+(issue #11) and the layout editor (issue #12) will replace it.
 
 ## Trying it
 
@@ -84,6 +85,53 @@ When Windows prints *Connected to Ubuntu*, press **Ctrl+Alt+F12** to control
 the Ubuntu PC, and again to come back. Ctrl+C stops the engine; on Windows only
 while you control the Windows PC, because otherwise Ubuntu receives it.
 
+Both PCs must run the same version of EdgeCross. If they cannot work together,
+they say which one to update.
+
+### 5. Describe the monitor layout
+
+To switch at screen edges, tell the Windows PC where the monitors are. When the
+PCs connect, its engine prints their names and sizes:
+
+```
+Monitors of Windows: DISPLAY1 (301 x 188 mm).
+Monitors of Ubuntu: DP-1 (597 x 336 mm).
+```
+
+Add a `layout` to the **Windows** link file with the top-left corner of each
+monitor, in millimetres. `x` goes right and `y` goes down. This puts Ubuntu's
+monitor directly to the right of the laptop, 100 mm higher:
+
+```json
+{
+  "device_name": "Windows",
+  "connect": "192.168.1.20:24850",
+  "certificate": "device.crt",
+  "private_key": "device.key",
+  "peer_certificate": "peer.crt",
+  "layout": {
+    "monitors": [
+      { "device": "Windows", "monitor": "DISPLAY1", "x": 0, "y": 0 },
+      { "device": "Ubuntu", "monitor": "DP-1", "x": 301, "y": -100 }
+    ]
+  },
+  "hotkeys": { "Windows": "Ctrl+Alt+1", "Ubuntu": "Ctrl+Alt+2" }
+}
+```
+
+- `device` is the `device_name` of each PC, so the two must differ.
+- Monitors must touch to connect: here 301 is the laptop's width. A gap of up
+  to 1 mm still counts, and overlapping is an error. For a monitor on the left
+  or on top, use a negative `x` or `y` equal to its own width or height.
+- `dead_corner` (optional, next to `monitors`): how many pixels at both ends of
+  an edge never switch. The default is 20; 0 turns it off.
+- `hotkeys` (optional) jump straight to one PC: Ctrl, Alt, Shift or Win plus a
+  letter, a digit or F1 to F24. Each needs its own last key, and F12 is taken:
+  Ctrl+Alt+F12 always works.
+
+Restart the engine after changing the file. If something does not fit, it says
+what when the PCs connect, and the hotkeys still work.
+
 ### What to check
 
 - [ ] Moving, clicking, dragging, scrolling and typing on Ubuntu feel immediate.
@@ -94,6 +142,20 @@ while you control the Windows PC, because otherwise Ubuntu receives it.
       cursor is back on Windows. Plug it in again: the PCs reconnect.
 - [ ] While controlling Ubuntu, stop sharing from GNOME's top bar: the cursor
       is back on Windows.
+
+With a layout:
+
+- [ ] Push the cursor past the shared edge, both ways. It appears at the same
+      height above the desk and moves at the same speed.
+- [ ] The other edges, and the last 20 pixels of the shared one, do not switch.
+- [ ] Hold Shift while crossing back to Windows, then release it: Shift is not
+      stuck on either PC.
+- [ ] Drag a window against the shared edge: it does not switch until you let
+      go.
+- [ ] Press Scroll Lock: the cursor stays on its PC. Press it again: it can
+      cross.
+- [ ] The jump hotkeys go to the right PC, and returning puts the cursor back
+      where it was.
 
 ## How it works
 
@@ -113,10 +175,28 @@ while you control the Windows PC, because otherwise Ubuntu receives it.
   - Everything except motion goes over one reliable stream, each message
     preceded by its length (4 bytes, big-endian).
   - Pointer motion goes in datagrams, which are never sent again when lost.
-    Each carries the **total** movement since control started, so the next one
-    makes up for a lost one, and late ones are ignored.
-  - Clicks and scrolls repeat the totals, so they happen in the right place
-    even if the motion before them was lost.
+    Each carries the pointer's exact position or, without a layout, the
+    **total** movement since control started. So the next one makes up for a
+    lost one, and late ones are ignored.
+  - Clicks and scrolls repeat the position or totals, so they happen in the
+    right place even if the motion before them was lost.
+- **Layout.** All monitors are on one canvas measured in **millimetres**, so a
+  cursor keeps its physical height when it crosses, whatever the resolutions and
+  scaling. Each PC reports its own monitors when the PCs connect. A size that
+  makes no sense (none, or only an aspect ratio) is worked out from the pixels.
+- **Switching** is decided on the Windows PC, inside the mouse hook. While you
+  control Ubuntu it keeps a **virtual cursor** on the canvas and sends exact
+  positions instead of totals (D30). If GNOME offers no absolute pointer, or
+  there is no layout, it sends the totals.
+  - A movement crosses where it meets the edge. Where no monitor touches, the
+    cursor slides along the edge.
+  - Edges do not switch while a mouse button is held, so a drag never ends
+    halfway.
+  - **Scroll Lock** keeps the cursor on the current PC; it can still move
+    between that PC's own monitors, and hotkeys still switch. Scroll Lock is
+    never sent to Ubuntu, so its light on the keyboard always shows the lock.
+  - Coming back over an edge puts the cursor where it crossed. A hotkey or a
+    lost connection puts it back where it was.
 - **Version check.** The first message in each direction is `Hello`, with the
   protocol version. If the versions differ, the PCs disconnect and say which
   one to update. Nothing else is accepted before it.
@@ -135,6 +215,8 @@ while you control the Windows PC, because otherwise Ubuntu receives it.
 ## Limits for now
 
 - Only Windows can control, and only Ubuntu can be controlled.
-- Ubuntu receives movement amounts, not exact positions, so GNOME may apply its
-  own pointer acceleration on top of Windows'. Exact positions (D30) need the
-  monitor layout from issue #7.
+- The layout connects two PCs. More than two come later (D22).
+- Monitors are read when the PCs connect. After plugging in or rearranging one,
+  restart an engine; automatic updates (D23) come later.
+- Without a layout Ubuntu receives movement amounts, so GNOME may apply its own
+  pointer acceleration on top of Windows'.

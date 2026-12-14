@@ -50,7 +50,7 @@ constexpr std::array<std::uint16_t, 0xE8> make_table() {
 
     constexpr std::uint16_t f13_to_f24[] = {KEY_F13, KEY_F14, KEY_F15, KEY_F16, KEY_F17, KEY_F18,
                                             KEY_F19, KEY_F20, KEY_F21, KEY_F22, KEY_F23, KEY_F24};
-    for (std::size_t i = 0; i < 12; ++i) t[0x68 + i] = f13_to_f24[i];
+    for (std::size_t i = 0; i < 12; ++i) t[core::hid::f13 + i] = f13_to_f24[i];
 
     // International keys (Japanese, Korean layouts).
     t[0x87] = KEY_RO;         t[0x88] = KEY_KATAKANAHIRAGANA; t[0x89] = KEY_YEN;

@@ -73,14 +73,77 @@ std::variant<ConnectTo, ListenOn> parse_role(const json& config) {
     return ListenOn{checked_port(port.get<long long>())};
 }
 
+double number_field(const json& object, const char* name, const std::string& where) {
+    const auto field = object.find(name);
+    if (field == object.end() || !field->is_number()) {
+        throw std::invalid_argument("\"" + std::string(name) + "\" in " + where + " is missing or not a number");
+    }
+    return field->get<double>();
+}
+
+const json& object_field(const json& config, const char* name) {
+    const json& field = config.at(name);
+    if (!field.is_object()) throw std::invalid_argument("\"" + std::string(name) + "\" must be a JSON object");
+    return field;
+}
+
+void parse_layout(const json& layout, LinkConfig& result) {
+    const auto monitors = layout.find("monitors");
+    if (monitors == layout.end() || !monitors->is_array() || monitors->empty()) {
+        throw std::invalid_argument("\"layout\" needs a list of \"monitors\"");
+    }
+    result.layout.emplace();
+    for (const json& monitor : *monitors) {
+        if (!monitor.is_object()) throw std::invalid_argument("every monitor in \"layout\" must be a JSON object");
+        result.layout->placements.push_back(
+            {text_field(monitor, "device"), text_field(monitor, "monitor"),
+             {number_field(monitor, "x", "\"layout\""), number_field(monitor, "y", "\"layout\"")}});
+    }
+    if (layout.contains("dead_corner")) {
+        result.switching.dead_corner = number_field(layout, "dead_corner", "\"layout\"");
+        if (result.switching.dead_corner < 0) throw std::invalid_argument("\"dead_corner\" must not be negative");
+    }
+}
+
+// {"<device name>": "Ctrl+Alt+2", ...}
+void parse_hotkeys(const json& hotkeys, LinkConfig& result) {
+    SwitchOptions& switching = result.switching;
+    for (const auto& [device, combination] : hotkeys.items()) {
+        if (!combination.is_string()) throw std::invalid_argument("the hotkey for " + device + " is not a text");
+        auto& hotkey = device == result.device_name ? switching.to_local : switching.to_remote;
+        if (hotkey) throw std::invalid_argument("\"hotkeys\" names more than one other PC");
+        hotkey = parse_hotkey(combination.get_ref<const std::string&>());
+        // Extra modifiers do not stop a hotkey, so only the last key tells them apart.
+        if (hotkey->key == switching.toggle.key) {
+            throw std::invalid_argument("the hotkey for " + device + " ends with F12, which Ctrl+Alt+F12 already uses");
+        }
+    }
+    if (switching.to_local && switching.to_remote && switching.to_local->key == switching.to_remote->key) {
+        throw std::invalid_argument("both hotkeys end with the same key");
+    }
+}
+
 }  // namespace
 
 LinkConfig parse_link_config(std::string_view text, const std::filesystem::path& directory) {
     const json config = json::parse(text, nullptr, /*allow_exceptions=*/false);
     if (config.is_discarded()) throw std::invalid_argument("it is not valid JSON");
     if (!config.is_object()) throw std::invalid_argument("it must be a JSON object");
-    return {parse_role(config), text_field(config, "device_name"), path_field(config, "certificate", directory),
-            path_field(config, "private_key", directory), path_field(config, "peer_certificate", directory)};
+    LinkConfig result;
+    result.role = parse_role(config);
+    result.device_name = text_field(config, "device_name");
+    result.certificate = path_field(config, "certificate", directory);
+    result.private_key = path_field(config, "private_key", directory);
+    result.peer_certificate = path_field(config, "peer_certificate", directory);
+    for (const char* name : {"layout", "hotkeys"}) {
+        if (config.contains(name) && std::holds_alternative<ListenOn>(result.role)) {
+            throw std::invalid_argument("\"" + std::string(name) +
+                                        "\" belongs in the link file of the PC with the keyboard and mouse");
+        }
+    }
+    if (config.contains("layout")) parse_layout(object_field(config, "layout"), result);
+    if (config.contains("hotkeys")) parse_hotkeys(object_field(config, "hotkeys"), result);
+    return result;
 }
 
 }  // namespace edgecross::core

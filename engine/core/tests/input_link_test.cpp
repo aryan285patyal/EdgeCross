@@ -2,6 +2,8 @@
 
 #include <gtest/gtest.h>
 
+#include <limits>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -67,7 +69,7 @@ protected:
 }  // namespace
 
 TEST_F(InputLinkTest, ReplaysEveryKindOfInput) {
-    sender.enter();
+    sender.enter(std::nullopt, false);
     send(MotionEvent{5, -3});
     send(ButtonEvent{MouseButton::left, true});
     send(ButtonEvent{MouseButton::left, false});
@@ -81,27 +83,27 @@ TEST_F(InputLinkTest, ReplaysEveryKindOfInput) {
 }
 
 TEST_F(InputLinkTest, OnlyMotionUsesDatagrams) {
-    sender.enter();
+    sender.enter(std::nullopt, false);
     send(ButtonEvent{MouseButton::left, true});
     send(KeyEvent{hid::a, true});
     send(WheelEvent{0, 15});
     sender.leave();
     EXPECT_TRUE(wire.datagrams.empty());
     EXPECT_EQ(wire.stream_messages, 5);  // Enter, three events, Leave
-    sender.enter();
+    sender.enter(std::nullopt, false);
     send(MotionEvent{1, 1});
     EXPECT_EQ(wire.datagrams.size(), 1u);
     EXPECT_EQ(wire.stream_messages, 6);
 }
 
 TEST_F(InputLinkTest, SmoothScrollingKeepsItsSmallSteps) {
-    sender.enter();
+    sender.enter(std::nullopt, false);
     send(WheelEvent{-7, 15});
     EXPECT_EQ(sink.calls, (Calls{"scroll -7,15"}));
 }
 
 TEST_F(InputLinkTest, ABurstOfMotionBecomesOneDatagram) {
-    sender.enter();
+    sender.enter(std::nullopt, false);
     sender.send(MotionEvent{1, 0});
     sender.send(MotionEvent{2, 5});
     sender.send(MotionEvent{3, 0});
@@ -112,7 +114,7 @@ TEST_F(InputLinkTest, ABurstOfMotionBecomesOneDatagram) {
 }
 
 TEST_F(InputLinkTest, ALostDatagramIsMadeUpForByTheNext) {
-    sender.enter();
+    sender.enter(std::nullopt, false);
     wire.hold_datagrams = true;
     send(MotionEvent{10, 0});
     wire.hold_datagrams = false;
@@ -121,7 +123,7 @@ TEST_F(InputLinkTest, ALostDatagramIsMadeUpForByTheNext) {
 }
 
 TEST_F(InputLinkTest, ALateDatagramDoesNotMoveThePointerBack) {
-    sender.enter();
+    sender.enter(std::nullopt, false);
     wire.hold_datagrams = true;
     send(MotionEvent{10, 0});
     send(MotionEvent{10, 0});
@@ -132,7 +134,7 @@ TEST_F(InputLinkTest, ALateDatagramDoesNotMoveThePointerBack) {
 }
 
 TEST_F(InputLinkTest, AClickLandsInTheRightPlaceEvenIfTheMotionBeforeItIsLost) {
-    sender.enter();
+    sender.enter(std::nullopt, false);
     wire.hold_datagrams = true;
     send(MotionEvent{10, 4});
     send(ButtonEvent{MouseButton::left, true});
@@ -144,18 +146,18 @@ TEST_F(InputLinkTest, AClickLandsInTheRightPlaceEvenIfTheMotionBeforeItIsLost) {
 }
 
 TEST_F(InputLinkTest, MotionBeforeAKeyIsSentBeforeIt) {
-    sender.enter();
+    sender.enter(std::nullopt, false);
     sender.send(MotionEvent{3, 0});
     sender.send(KeyEvent{hid::a, true});
     EXPECT_EQ(sink.calls, (Calls{"move by 3,0", "key 0x04 down"}));
 }
 
 TEST_F(InputLinkTest, DatagramsFromAnEarlierSessionAreIgnored) {
-    sender.enter();
+    sender.enter(std::nullopt, false);
     wire.hold_datagrams = true;
     send(MotionEvent{50, 50});
     sender.leave();
-    sender.enter();
+    sender.enter(std::nullopt, false);
     wire.deliver(wire.datagrams[0]);
     EXPECT_TRUE(sink.calls.empty());
     wire.hold_datagrams = false;
@@ -172,12 +174,12 @@ TEST_F(InputLinkTest, MotionThatOvertakesItsEnterIsAppliedAfterIt) {
     early.mutable_motion()->set_total_dx(9);
     receiver.handle(early);
     EXPECT_TRUE(sink.calls.empty());
-    sender.enter();
+    sender.enter(std::nullopt, false);
     EXPECT_EQ(sink.calls, (Calls{"move by 9,0"}));
 }
 
 TEST_F(InputLinkTest, MotionMayOvertakeALeaveAndAnEnter) {
-    sender.enter();
+    sender.enter(std::nullopt, false);
     v1::DatagramMessage early;
     early.mutable_motion()->set_session(2);
     early.mutable_motion()->set_sequence(1);
@@ -185,7 +187,7 @@ TEST_F(InputLinkTest, MotionMayOvertakeALeaveAndAnEnter) {
     receiver.handle(early);
     sender.leave();
     EXPECT_TRUE(sink.calls.empty());
-    sender.enter();
+    sender.enter(std::nullopt, false);
     EXPECT_EQ(sink.calls, (Calls{"move by 9,0"}));
 }
 
@@ -196,12 +198,12 @@ TEST_F(InputLinkTest, EarlyMotionFromALostConnectionIsForgotten) {
     early.mutable_motion()->set_total_dx(9);
     receiver.handle(early);
     receiver.disconnect();
-    sender.enter();
+    sender.enter(std::nullopt, false);
     EXPECT_TRUE(sink.calls.empty());
 }
 
 TEST_F(InputLinkTest, LeaveReleasesWhatIsStillHeld) {
-    sender.enter();
+    sender.enter(std::nullopt, false);
     send(KeyEvent{hid::left_shift, true});
     send(KeyEvent{hid::a, true});
     send(KeyEvent{hid::a, false});
@@ -212,7 +214,7 @@ TEST_F(InputLinkTest, LeaveReleasesWhatIsStillHeld) {
 }
 
 TEST_F(InputLinkTest, LosingTheConnectionReleasesWhatIsStillHeld) {
-    sender.enter();
+    sender.enter(std::nullopt, false);
     send(KeyEvent{hid::a, true});
     sink.calls.clear();
     receiver.disconnect();
@@ -221,17 +223,17 @@ TEST_F(InputLinkTest, LosingTheConnectionReleasesWhatIsStillHeld) {
 }
 
 TEST_F(InputLinkTest, AnEnterWithoutALeaveAlsoReleasesWhatIsHeld) {
-    sender.enter();
+    sender.enter(std::nullopt, false);
     send(KeyEvent{hid::a, true});
     sender.reset();
     sink.calls.clear();
-    sender.enter();
+    sender.enter(std::nullopt, false);
     EXPECT_EQ(sink.calls, (Calls{"key 0x04 up"}));
 }
 
 TEST_F(InputLinkTest, RepeatsAndStrayReleasesAreNotReplayed) {
     // The receiving desktop repeats held keys itself.
-    sender.enter();
+    sender.enter(std::nullopt, false);
     send(KeyEvent{hid::a, true});
     send(KeyEvent{hid::a, true});
     send(KeyEvent{hid::a, false});
@@ -253,7 +255,7 @@ TEST_F(InputLinkTest, NothingIsSentOrReplayedOutsideRemoteControl) {
 }
 
 TEST_F(InputLinkTest, UnknownKeysAndButtonsFromThePeerAreSkipped) {
-    sender.enter();
+    sender.enter(std::nullopt, false);
     v1::StreamMessage message;
     message.mutable_key()->set_hid_usage(0x12345);
     message.mutable_key()->set_pressed(true);
@@ -276,7 +278,7 @@ TEST(InputReceiver, SkipsKeysThisMachineDoesNotHave) {
     InputReceiver receiver(sink);
     Wire wire(receiver);
     InputSender sender(wire);
-    sender.enter();
+    sender.enter(std::nullopt, false);
     sender.send(KeyEvent{hid::f24, true});
     sender.send(KeyEvent{hid::a, true});
     sender.leave();
@@ -292,8 +294,62 @@ TEST(InputReceiver, ForgetsWhatWasHeldEvenIfReleasingFails) {
     InputReceiver receiver(sink);
     Wire wire(receiver);
     InputSender sender(wire);
-    sender.enter();
+    sender.enter(std::nullopt, false);
     sender.send(KeyEvent{hid::a, true});
     EXPECT_THROW(receiver.disconnect(), std::runtime_error);
     EXPECT_NO_THROW(receiver.disconnect());
+}
+
+// ---------- Exact positions ----------
+
+TEST_F(InputLinkTest, PlacesThePointerExactly) {
+    sender.enter(Point{3, 400}, true);
+    send(PositionEvent{43, 420});
+    EXPECT_EQ(sink.calls, (Calls{"move 3,400", "move 43,420"}));
+}
+
+TEST_F(InputLinkTest, AClickCarriesTheExactPosition) {
+    sender.enter(Point{3, 400}, true);
+    wire.hold_datagrams = true;
+    send(PositionEvent{43, 420});
+    send(ButtonEvent{MouseButton::left, true});
+    send(ButtonEvent{MouseButton::left, false});
+    EXPECT_EQ(sink.calls, (Calls{"move 3,400", "move 43,420", "button left down", "button left up"}));
+}
+
+TEST_F(InputLinkTest, ALatePositionDoesNotMoveThePointerBack) {
+    sender.enter(Point{0, 0}, true);
+    wire.hold_datagrams = true;
+    send(PositionEvent{10, 0});
+    send(PositionEvent{20, 0});
+    wire.deliver(wire.datagrams[1]);
+    wire.deliver(wire.datagrams[0]);
+    EXPECT_EQ(sink.calls, (Calls{"move 0,0", "move 20,0"}));
+}
+
+TEST_F(InputLinkTest, SendsMovementToADeviceThatCannotPlaceItsPointer) {
+    sender.enter(Point{100, 100}, false);
+    send(PositionEvent{110.4, 95});
+    send(PositionEvent{110.48, 95});
+    send(PositionEvent{110.56, 95});
+    // Rounded from the total, so small steps add up instead of getting lost.
+    EXPECT_EQ(sink.calls, (Calls{"move 100,100", "move by 10,-5", "move by 1,0"}));
+}
+
+TEST_F(InputLinkTest, APositionOnNoMonitorIsSkipped) {
+    class SmallDesktop : public FakeInputSink {
+        void move_to(double x, double y) override {
+            if (x > 100) throw std::out_of_range("no monitor there");
+            FakeInputSink::move_to(x, y);
+        }
+    } small;
+    InputReceiver small_receiver(small);
+    Wire small_wire(small_receiver);
+    InputSender small_sender(small_wire);
+    small_sender.enter(Point{500, 0}, true);
+    for (const double x : {50.0, std::numeric_limits<double>::quiet_NaN()}) {
+        small_sender.send(PositionEvent{x, 0});
+        small_sender.flush();
+    }
+    EXPECT_EQ(small.calls, (Calls{"move 50,0"}));
 }

@@ -3,9 +3,10 @@
 Share one keyboard and mouse across your Windows and Linux PCs: push the cursor
 past the edge of one screen and it appears on the next machine.
 
-> **Status:** early development (v0.0.1). A hotkey switches a Windows PC's
-> keyboard and mouse to an Ubuntu PC ([how to try it](docs/link.md)); edge
-> switching and the desktop UI for it arrive in the next milestones. See the
+> **Status:** early development (v0.0.1). A Windows PC's keyboard and mouse
+> control an Ubuntu PC, switching at the screen edge or with a hotkey
+> ([how to try it](docs/link.md)). Pairing and the desktop UI for it arrive in
+> the next milestones. See the
 > [issues](https://github.com/aryan285patyal/EdgeCross/issues) for the plan and
 > [docs/DESIGN.md](docs/DESIGN.md) for the design.
 
@@ -90,8 +91,8 @@ npm run build && ENGINE_BIN=<path to edgecross-engine> npm run test:smoke
 
 - Only a Windows PC can control, and only an Ubuntu PC (GNOME on Wayland, logged
   in) can be controlled.
-- The pointer on Ubuntu receives movement amounts, so GNOME may add its own
-  pointer acceleration.
+- The monitor layout is written by hand in a file that is read when EdgeCross
+  starts. See [docs/link.md](docs/link.md#limits-for-now).
 - Ctrl+Alt+Del, the lock screen, UAC prompts and apps running as administrator
   stay on Windows. See [docs/windows-capture.md](docs/windows-capture.md#known-limitations).
 

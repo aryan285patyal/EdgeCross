@@ -48,6 +48,12 @@ void DeviceLink::report_connected(const DeviceInfo& peer) const {
     report("Connected to " + display_name(peer) + " (EdgeCross " + peer.app_version + ").");
 }
 
+void DeviceLink::send_monitors(const DeviceMonitors& monitors) {
+    v1::StreamMessage message;
+    *message.mutable_monitors() = to_wire(monitors);
+    send_message(link_, message);
+}
+
 void DeviceLink::end_session() {
     const bool was_ready = ready();
     session_.reset();

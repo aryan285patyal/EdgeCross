@@ -3,9 +3,13 @@
 #include <atomic>
 #include <bitset>
 #include <cstdint>
+#include <memory>
+#include <optional>
 #include <string>
 
+#include "edgecross/core/hotkey.hpp"
 #include "edgecross/core/input.hpp"
+#include "edgecross/core/layout.hpp"
 
 namespace edgecross::core {
 
@@ -15,28 +19,18 @@ enum class Verdict {
     suppress,  // hide it from the local machine
 };
 
-// A key combination. A modifier flag means "left or right" of that modifier.
-struct Hotkey {
-    bool ctrl = false;
-    bool alt = false;
-    bool shift = false;
-    bool meta = false;
-    HidUsage key = 0;
-};
-
-// The hotkey that switches remote mode on and off until edge switching
-// (issue #7) takes over: Ctrl+Alt+F12.
-inline constexpr Hotkey default_remote_hotkey{true, true, false, false, hid::f12};
-
-// Lets other threads steer remote mode. Both calls return at once and take
-// effect on the capture thread.
+// Lets other threads steer remote mode. All calls return at once and take
+// effect on the capture thread, in order.
 class RemoteModeControl {
 public:
     virtual ~RemoteModeControl() = default;
-    // While remote mode is not allowed, for example because the other device is
-    // not connected, the hotkey cannot enter it: the user's input would go
-    // nowhere. Disallowing it also leaves it.
-    virtual void allow_remote_mode(bool allowed) = 0;
+    // The other device is ready to be controlled. With a layout, the pointer
+    // switches at the edges where the monitors touch. Without one (null), only
+    // hotkeys switch.
+    virtual void allow_remote_mode(std::shared_ptr<const Layout> layout) = 0;
+    // The other device cannot be controlled, for example because it is not
+    // connected: the user's input would go nowhere. Also leaves remote mode.
+    virtual void disallow_remote_mode() = 0;
     virtual void leave_remote_mode() = 0;
 };
 
@@ -45,7 +39,12 @@ public:
 class CaptureListener {
 public:
     virtual ~CaptureListener() = default;
-    virtual void on_remote_mode_changed(bool remote) = 0;
+    // `at` is where the pointer appears on the remote machine, in its desktop
+    // pixels. Empty without a layout: then the pointer starts where it is.
+    virtual void on_enter_remote_mode(std::optional<Point> at) = 0;
+    // `at` is where the pointer appears on this machine. Empty if it goes back
+    // to where it was before remote mode.
+    virtual void on_leave_remote_mode(std::optional<Point> at) = 0;
     // An event for the remote machine.
     virtual void forward(const InputEvent& event) = 0;
 };
@@ -63,36 +62,57 @@ struct CaptureStats {
 
 [[nodiscard]] std::string describe(const CaptureStats& stats);
 
+struct SwitchOptions {
+    Hotkey toggle = default_remote_hotkey;  // to the other machine, or back
+    std::optional<Hotkey> to_remote;        // jump to the remote machine
+    std::optional<Hotkey> to_local;         // jump to this machine
+    // Pixels at both ends of a screen edge where the pointer does not switch,
+    // so reaching for a button in a corner does not leave the machine (D7).
+    double dead_corner = 20;
+};
+
 // Decides, for every captured event, whether the local machine sees it or it
-// is forwarded. Normal mode passes everything through untouched. Remote mode
-// suppresses everything and forwards it, except the releases of keys and
-// buttons that were already held when remote mode started, which stay local
-// so nothing gets stuck on this machine. Leaving remote mode releases on the
-// remote machine whatever is still held there. The hotkey itself is never
-// passed or forwarded.
+// is forwarded, and when to switch between the two.
 //
-// Not thread-safe: call everything from the capture thread, except stats()
-// and allow(), which any thread may call.
+// Normal mode passes everything through untouched. Remote mode suppresses
+// everything and forwards it, except the releases of keys and buttons that
+// were already held when remote mode started, which stay local so nothing gets
+// stuck on this machine. Leaving remote mode releases on the remote machine
+// whatever is still held there. Hotkeys are never passed or forwarded.
+//
+// With a layout, pushing the pointer past an edge that touches a monitor of the
+// other machine switches. In remote mode the switch tracks where the pointer is
+// on the layout (D30) and forwards exact positions. Edges do not switch while a
+// mouse button is held, so a drag never ends halfway, nor while Scroll Lock is
+// on. Scroll Lock itself always stays local, so that its light shows the lock.
+//
+// Not thread-safe: call everything from the capture thread, except stats().
 class RemoteModeSwitch {
 public:
-    RemoteModeSwitch(Hotkey hotkey, CaptureListener& listener);
+    RemoteModeSwitch(SwitchOptions options, CaptureListener& listener);
 
     Verdict on_key(HidUsage usage, bool pressed);
     Verdict on_button(MouseButton button, bool pressed);
-    Verdict on_motion(int dx, int dy);
+    // The pointer is at `from` and would move to `to`, in this machine's
+    // desktop pixels. `to` may be outside every monitor.
+    Verdict on_motion(Point from, Point to);
     Verdict on_wheel(int dx, int dy);
     // Any other event, which is never forwarded (unknown keys, input other
     // programs injected): it stays local in normal mode and is dropped in
     // remote mode.
     Verdict on_other();
 
-    // Does nothing while remote mode is not allowed.
-    void enter_remote_mode();
+    // See RemoteModeControl. Remote mode is allowed without a layout at first.
+    void allow(std::shared_ptr<const Layout> layout);
+    void disallow();
+
+    void enter_remote_mode();  // does nothing while remote mode is not allowed
     void leave_remote_mode();
-    // Whether remote mode may be entered (it may at first). Does not leave it:
-    // that has to happen on the capture thread.
-    void allow(bool allowed) noexcept { allowed_.store(allowed); }
     [[nodiscard]] bool remote() const noexcept { return remote_; }
+
+    // Whether the pointer is locked to the current machine. Call once with the
+    // state of Scroll Lock at the start; key presses keep it up to date.
+    void set_locked(bool locked) noexcept { locked_ = locked; }
 
     [[nodiscard]] CaptureStats stats() const;
 
@@ -106,21 +126,40 @@ private:
         std::bitset<N> remote;
     };
 
-    [[nodiscard]] bool hotkey_modifiers_held() const;
     [[nodiscard]] bool held(HidUsage left, HidUsage right) const;
+    [[nodiscard]] bool modifiers_held(const Hotkey& hotkey) const;
+    bool run_hotkey(HidUsage usage);
+    [[nodiscard]] CrossingRules crossing_rules() const;
+    [[nodiscard]] CanvasPosition moved(const CanvasPosition& start, Point from, Point to) const;
+    void enter_at(const CanvasPosition& position);
+    void start_remote_mode(std::optional<Point> at);
+    void end_remote_mode(std::optional<Point> at);
+    void move_remote_pointer(Point from, Point to);
     template <std::size_t N>
     Verdict decide(HeldControls<N>& held, std::size_t index, bool pressed, const InputEvent& event,
                    std::atomic<std::uint64_t>& forwarded_count);
     Verdict count(Verdict verdict);
     void forward(const InputEvent& event, std::atomic<std::uint64_t>& counter);
 
-    Hotkey hotkey_;
+    const SwitchOptions options_;
     CaptureListener& listener_;
-    std::atomic<bool> allowed_{true};
+    bool allowed_ = true;
     bool remote_ = false;
-    bool hotkey_key_down_ = false;
+    bool locked_ = false;
+    bool scroll_lock_down_ = false;
+    std::optional<HidUsage> hotkey_down_;  // a hotkey's last key, until it is released
+    // Every key that is physically down. Unlike keys_, it does not change when
+    // the mode does, so hotkeys can follow each other with Ctrl still held.
+    std::bitset<key_count> keys_down_;
     HeldControls<key_count> keys_;
     HeldControls<mouse_button_count> buttons_;
+
+    std::shared_ptr<const Layout> layout_;
+    // Where the pointer is on the remote machine, or was when it left.
+    std::optional<CanvasPosition> remote_pointer_;
+    // The local monitor the pointer was last on. Its pixel size turns mouse
+    // movement into millimetres, so the speed stays the same across the edge.
+    std::size_t local_monitor_ = 0;
 
     std::atomic<std::uint64_t> mode_switches_{0};
     std::atomic<std::uint64_t> passed_{0};

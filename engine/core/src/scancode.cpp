@@ -49,7 +49,7 @@ constexpr ScancodeTables make_tables() {
     p[0x57] = static_cast<HidUsage>(hid::f1 + 10);  // F11
     p[0x58] = hid::f12;
     p[0x59] = 0x67;               // keypad =
-    for (int i = 0; i < 11; ++i) p[0x64 + i] = static_cast<HidUsage>(0x68 + i);  // F13..F23
+    for (int i = 0; i < 11; ++i) p[0x64 + i] = static_cast<HidUsage>(hid::f13 + i);  // F13..F23
     p[0x76] = hid::f24;
     p[0x70] = 0x88;  // Katakana/Hiragana
     p[0x73] = 0x87;  // Ro

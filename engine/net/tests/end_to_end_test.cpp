@@ -7,7 +7,9 @@
 #include <chrono>
 #include <condition_variable>
 #include <iostream>
+#include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <thread>
 #include <vector>
@@ -33,7 +35,9 @@ namespace {
 // Remembers calls for the test's thread, and when the last one came.
 class Desktop final : public InputSink {
 public:
-    void move_to(double, double) override {}
+    void move_to(double x, double y) override {
+        record([&] { recorder_.move_to(x, y); });
+    }
     void move_by(double dx, double dy) override {
         record([&] { recorder_.move_by(dx, dy); });
     }
@@ -75,7 +79,11 @@ private:
 
 class Capture final : public RemoteModeControl {
 public:
-    void allow_remote_mode(bool allowed) override { allowed_.store(allowed); }
+    void allow_remote_mode(std::shared_ptr<const Layout> layout) override {
+        has_layout.store(layout != nullptr);
+        allowed_.store(true);
+    }
+    void disallow_remote_mode() override { allowed_.store(false); }
     void leave_remote_mode() override { allowed_.store(false); }
     bool wait_until_allowed(bool allowed, std::chrono::milliseconds timeout = 5s) const {
         const auto deadline = Clock::now() + timeout;
@@ -85,6 +93,8 @@ public:
         }
         return true;
     }
+
+    std::atomic<bool> has_layout{false};
 
 private:
     std::atomic<bool> allowed_{true};
@@ -115,7 +125,9 @@ protected:
     ControlledInbox controlled_inbox{controlled_inbox_capacity};
     QuicLink ubuntu_link{test_config("ubuntu", "windows", ListenOn{port}),
                          [this](LinkEvent event) { controlled_inbox.push(std::move(event)); }};
-    Controlled controlled{DeviceInfo{"Ubuntu", "0"}, controlled_inbox, ubuntu_link, desktop, [](const std::string&) {}};
+    Controlled controlled{DeviceInfo{"Ubuntu", "0"}, controlled_inbox, ubuntu_link, desktop,
+                          [] { return DeviceMonitors{{{"DP-1", {0, 0}, {2000, 1200}, {500, 300}}}, true}; },
+                          [](const std::string&) {}};
 
     UdpRelay network{port};
 
@@ -123,7 +135,10 @@ protected:
     ControllerInbox input;
     QuicLink windows_link{test_config("windows", "ubuntu", ConnectTo{"127.0.0.1", network.port()}),
                           [this](LinkEvent event) { input.on_link_event(std::move(event)); }};
-    Controller controller{DeviceInfo{"Windows", "0"}, input, windows_link, capture, [](const std::string&) {}};
+    Controller controller{DeviceInfo{"Windows", "0"}, input, windows_link, capture,
+                          [] { return DeviceMonitors{{{"DISPLAY1", {0, 0}, {3000, 2000}, {300, 200}}}, false}; },
+                          LayoutConfig{{{"Windows", "DISPLAY1", {0, 0}}, {"Ubuntu", "DP-1", {300, 0}}}},
+                          [](const std::string&) {}};
 
 private:
     std::atomic<bool> stop_{false};
@@ -135,7 +150,7 @@ private:
 
 TEST_F(EndToEndTest, InputArrivesAndSwitchingBackReleasesHeldKeys) {
     ASSERT_TRUE(capture.wait_until_allowed(true));
-    input.on_remote_mode_changed(true);
+    input.on_enter_remote_mode(std::nullopt);
     input.forward(MotionEvent{12, -7});
     EXPECT_TRUE(desktop.wait_for("move by 12,-7"));
     input.forward(KeyEvent{hid::a, true});
@@ -144,14 +159,23 @@ TEST_F(EndToEndTest, InputArrivesAndSwitchingBackReleasesHeldKeys) {
     EXPECT_TRUE(desktop.wait_for("key 0x04 down"));
     EXPECT_TRUE(desktop.wait_for("scroll 0,15"));
     EXPECT_TRUE(desktop.wait_for("button left down"));
-    input.on_remote_mode_changed(false);
+    input.on_leave_remote_mode(std::nullopt);
     EXPECT_TRUE(desktop.wait_for("key 0x04 up"));
     EXPECT_TRUE(desktop.wait_for("button left up"));
 }
 
+TEST_F(EndToEndTest, BothDevicesMonitorsMakeTheLayoutAndPositionsArriveExactly) {
+    ASSERT_TRUE(capture.wait_until_allowed(true));
+    EXPECT_TRUE(capture.has_layout.load());
+    input.on_enter_remote_mode(Point{3, 400});
+    input.forward(PositionEvent{250, 410});
+    EXPECT_TRUE(desktop.wait_for("move 3,400"));
+    EXPECT_TRUE(desktop.wait_for("move 250,410"));
+}
+
 TEST_F(EndToEndTest, APulledCableReturnsControlAndReleasesHeldKeys) {
     ASSERT_TRUE(capture.wait_until_allowed(true));
-    input.on_remote_mode_changed(true);
+    input.on_enter_remote_mode(std::nullopt);
     input.forward(KeyEvent{hid::a, true});
     ASSERT_TRUE(desktop.wait_for("key 0x04 down"));
 
@@ -167,7 +191,7 @@ TEST_F(EndToEndTest, APulledCableReturnsControlAndReleasesHeldKeys) {
 // generous because CI machines are slow: a real PC needs well under 1 ms.
 TEST_F(EndToEndTest, InputArrivesWithoutNoticeableDelay) {
     ASSERT_TRUE(capture.wait_until_allowed(true));
-    input.on_remote_mode_changed(true);
+    input.on_enter_remote_mode(std::nullopt);
 
     for (const bool motion : {true, false}) {
         std::vector<double> delays;

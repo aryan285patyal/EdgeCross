@@ -23,6 +23,10 @@ std::string describe_peer_close(std::uint64_t code) {
     return "the other device closed the connection (code " + std::to_string(code) + ")";
 }
 
+void send_message(LinkTransport& transport, const v1::StreamMessage& message) {
+    transport.send_stream(encode_frame(message.SerializeAsString()));
+}
+
 LinkSession::LinkSession(DeviceInfo self, LinkTransport& transport, LinkSessionHandler& handler)
     : self_(std::move(self)), transport_(transport), handler_(handler) {}
 
@@ -32,7 +36,7 @@ void LinkSession::start() {
     hello.set_protocol_version(self_.protocol_version);
     hello.set_app_version(self_.app_version);
     hello.set_device_name(self_.name);
-    transport_.send_stream(encode_frame(message.SerializeAsString()));
+    send_message(transport_, message);
 }
 
 std::optional<LinkError> LinkSession::on_stream_bytes(std::string_view bytes) {

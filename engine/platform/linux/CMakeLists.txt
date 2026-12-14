@@ -8,6 +8,7 @@ add_library(edgecross_platform_linux
   src/evdev_keymap.cpp
   src/restore_token_file.cpp
   src/desktop_info.cpp
+  src/monitors.cpp
   src/portal_injector.cpp)
 add_library(edgecross::platform_linux ALIAS edgecross_platform_linux)
 
@@ -20,9 +21,11 @@ if(EDGECROSS_BUILD_TESTS)
   # Only the parts that need no desktop session; the portal itself is tested by hand
   # (docs/linux-injection.md).
   add_executable(edgecross_platform_linux_tests
+    tests/display_config_test.cpp
     tests/evdev_keymap_test.cpp
     tests/restore_token_file_test.cpp)
   target_link_libraries(edgecross_platform_linux_tests
-    PRIVATE edgecross::platform_linux GTest::gtest_main edgecross_warnings)
+    PRIVATE edgecross::platform_linux PkgConfig::LIBPORTAL GTest::gtest_main edgecross_warnings)
+  target_include_directories(edgecross_platform_linux_tests PRIVATE src)
   gtest_discover_tests(edgecross_platform_linux_tests)
 endif()

@@ -16,6 +16,7 @@ message StreamMessage {
     PointerButton button = 4;
     Scroll scroll = 5;
     Key key = 6;
+    MonitorInfo monitors = 7;
   }
 }
 
@@ -29,11 +30,39 @@ message Hello {
   string device_name = 3;
 }
 
+// The sender's monitors. Each device sends this right after the handshake.
+message MonitorInfo {
+  repeated Monitor monitors = 1;
+  // Whether the sender can place its pointer at an exact position. If not, it
+  // needs movement amounts instead.
+  bool exact_pointer = 2;
+}
+
+// Positions and sizes are in the desktop pixels of the device the monitor
+// belongs to, which is also what Enter and PointerMotion use to place the
+// pointer on that device.
+message Monitor {
+  string name = 1;  // what its operating system calls it, such as "DP-1"
+  Position origin = 2;  // top-left corner
+  double width = 3;
+  double height = 4;
+  double width_mm = 5;  // the visible area, as the monitor hangs (after rotation)
+  double height_mm = 6;
+}
+
+message Position {
+  double x = 1;
+  double y = 2;
+}
+
 // The sender now controls the receiver.
 message Enter {
   // Goes up by one for every Enter on a connection, so that datagrams still
   // under way from the previous one can be told apart.
   uint32 session = 1;
+  // Where the pointer appears. Missing if the sender does not know the
+  // receiver's place in the layout; then the pointer starts where it is.
+  Position at = 2;
 }
 
 // The sender took control back. The receiver releases every key and button
@@ -79,12 +108,14 @@ message DatagramMessage {
   }
 }
 
-// Total pointer movement since Enter, in pixels, after the sender's
-// acceleration. Totals instead of steps, so that the next datagram makes up
-// for a lost one.
+// Where the pointer is: an exact position, or the total movement since Enter if
+// the receiver cannot place its pointer exactly or the sender does not know the
+// layout. Both include the sender's acceleration. Totals instead of steps, so
+// that the next datagram makes up for a lost one.
 message PointerMotion {
   uint32 session = 1;
   uint64 sequence = 2;  // goes up with every motion; older ones are ignored
   sint64 total_dx = 3;
   sint64 total_dy = 4;
+  Position at = 5;  // replaces the totals if set
 }

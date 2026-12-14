@@ -6,10 +6,14 @@
 
 #include <windows.h>
 
+#include "edgecross/platform/monitors.hpp"
+
 #include <gtest/gtest.h>
 
 #include <chrono>
+#include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <thread>
 #include <vector>
@@ -21,7 +25,8 @@ namespace {
 
 class RecordingListener : public core::CaptureListener {
 public:
-    void on_remote_mode_changed(bool) override {}
+    void on_enter_remote_mode(std::optional<core::Point>) override {}
+    void on_leave_remote_mode(std::optional<core::Point>) override {}
     void forward(const core::InputEvent& event) override {
         const std::lock_guard lock(mutex_);
         events_.push_back(event);
@@ -97,7 +102,7 @@ protected:
     // F23 alone switches remote mode, so the test never presses real shortcuts.
     static platform::CaptureOptions test_options() {
         platform::CaptureOptions options;
-        options.hotkey = core::Hotkey{false, false, false, false, core::hid::f23};
+        options.switching.toggle = core::Hotkey{false, false, false, false, core::hid::f23};
         options.accept_injected = true;
         return options;
     }
@@ -167,7 +172,7 @@ TEST_F(WindowsCaptureTest, DisallowingRemoteModeLeavesItAndDisablesTheHotkey) {
     tap(f23_scancode);
     ASSERT_TRUE(eventually([&] { return capture.remote(); }));
 
-    capture.allow_remote_mode(false);  // what losing the connection does
+    capture.disallow_remote_mode();  // what losing the connection does
     ASSERT_TRUE(eventually([&] { return !capture.remote(); }));
     EXPECT_EQ(cursor().x, start.x);
     EXPECT_EQ(cursor().y, start.y);
@@ -177,6 +182,43 @@ TEST_F(WindowsCaptureTest, DisallowingRemoteModeLeavesItAndDisablesTheHotkey) {
     tap(f24_scancode);
     ASSERT_TRUE(eventually([&] { return capture.stats().passed >= 2; }));
     EXPECT_EQ(capture.stats().mode_switches, switches);
+}
+
+// The other machine's monitor hangs left of the primary one here.
+TEST_F(WindowsCaptureTest, PushingPastAnEdgeSwitchesAndComingBackPlacesTheCursor) {
+    std::vector<core::PlacedMonitor> placed;
+    for (const core::Monitor& monitor : platform::read_monitors()) {
+        if (monitor.origin == core::Point{0, 0}) placed.push_back({core::this_device, monitor, {0, 0}});
+    }
+    ASSERT_EQ(placed.size(), 1u);
+    if (MonitorFromPoint({-1, 100}, MONITOR_DEFAULTTONULL) != nullptr) {
+        GTEST_SKIP() << "there is a monitor to the left of the primary one";
+    }
+    const core::Size size = placed[0].monitor.millimetres;
+    placed.push_back({core::other_device, {"OTHER", {0, 0}, {1000, 1000}, {500, size.height}}, {-500, 0}});
+
+    RecordingListener listener;
+    platform::WindowsCapture capture(listener, test_options());
+    capture.allow_remote_mode(std::make_shared<const core::Layout>(std::move(placed)));
+    const LONG y = GetSystemMetrics(SM_CYSCREEN) / 2;
+    SetCursorPos(0, y);
+    std::this_thread::sleep_for(50ms);
+
+    send_mouse(MOUSEEVENTF_MOVE, -20, 0, 0);
+    ASSERT_TRUE(eventually([&] { return capture.remote(); }));
+    send_mouse(MOUSEEVENTF_MOVE, -20, 0, 0);
+    ASSERT_TRUE(eventually([&] { return !listener.events().empty(); }));
+    const auto first = listener.events().front();
+    ASSERT_TRUE(std::holds_alternative<core::PositionEvent>(first));
+    EXPECT_NEAR(std::get<core::PositionEvent>(first).y, 500, 2);  // halfway down there, too
+
+    for (int i = 0; i < 20 && capture.remote(); ++i) {
+        send_mouse(MOUSEEVENTF_MOVE, 20, 0, 0);
+        std::this_thread::sleep_for(10ms);
+    }
+    ASSERT_TRUE(eventually([&] { return !capture.remote(); }));
+    EXPECT_LT(cursor().x, 400);
+    EXPECT_NEAR(cursor().y, y, 3);
 }
 
 TEST_F(WindowsCaptureTest, HooksAnswerQuickly) {

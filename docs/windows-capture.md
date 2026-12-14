@@ -17,15 +17,21 @@ input, and the input must be sent to the other machine instead (issue #5).
   such as hiding the cursor, is posted to the hook thread's message loop and
   runs after the hook call has returned. The engine measures the slowest hook
   call; it is a few microseconds.
-- **Normal mode** passes every event through untouched.
+- **Normal mode** passes events through untouched, except hotkeys and the
+  movement that crosses a screen edge.
 - **Remote mode** suppresses every event and forwards it (`engine/core`
-  `RemoteModeSwitch`), with two exceptions so no key gets stuck:
+  `RemoteModeSwitch`). Scroll Lock stays local (see below), and two rules make
+  sure no key gets stuck:
   - Keys and buttons that were held when remote mode started are released
     locally.
   - Leaving remote mode releases on the other machine whatever is still held
     there.
-- **Hotkey.** Ctrl+Alt+F12 enters and leaves remote mode until edge switching
-  (issue #7) does it automatically. Either Ctrl and either Alt work. The
+- **Screen edges.** With a [monitor layout](link.md#5-describe-the-monitor-layout),
+  pushing the cursor past an edge that touches the other machine's monitor
+  enters remote mode. The hook sees it because Windows reports the position the
+  mouse would reach before it stops the cursor at the edge.
+- **Hotkey.** Ctrl+Alt+F12 enters and leaves remote mode, with or without a
+  layout. Either Ctrl and either Alt work. The
   hotkey itself is never passed on or forwarded. With a
   [link](link.md), it only enters remote mode while the other PC is connected,
   and losing the connection leaves remote mode.
@@ -35,8 +41,9 @@ input, and the input must be sent to the other machine instead (issue #5).
     cursor (a web page with a custom cursor, for example) may still show it at
     the centre.
   - Leaving remote mode restores the user's cursors (`SPI_SETCURSORS`) and puts
-    the cursor back where it was. If the engine crashed while the cursor was
-    hidden, the next capture restores it at startup.
+    the cursor back where it was, or where it crossed the edge. If the engine
+    crashed while the cursor was hidden, the next capture restores it at
+    startup.
 - **Mouse movement** is the distance between where Windows would put the
   cursor and where it is now:
   - Windows has already applied its pointer acceleration, so movement feels
@@ -49,7 +56,11 @@ input, and the input must be sent to the other machine instead (issue #5).
 - **Keys** are captured as physical keys: the hardware scan code (plus the
   extended flag) is mapped to a USB HID usage (`engine/core/scancode.cpp`),
   which is the wire format (D9). Keys EdgeCross does not know, such as media
-  keys, stay local in normal mode and are dropped in remote mode.
+  keys, stay local in normal mode and are dropped in remote mode. Scroll Lock
+  always stays local: it locks the cursor to the current machine.
+- **Monitors** are read in physical pixels, like the mouse hook's positions, and
+  named as Windows names them (`DISPLAY1`). Their size in millimetres comes from
+  the display driver.
 - **Injected input.** Input that a program injected (`SendInput`, PowerToys
   remaps, the on-screen keyboard) is never captured or forwarded, so EdgeCross
   never captures input that it or another tool generated. In remote mode it is
@@ -77,10 +88,14 @@ privileges:
 - **Pens, touch screens and remote desktop sessions** report absolute
   positions, so in remote mode they produce large jumps. Use a mouse or
   touchpad.
+- **Scroll Lock pressed in an elevated app** changes its light without EdgeCross
+  noticing, so from then on the light and the lock disagree. Press it once more
+  while an elevated app has focus, or restart the engine.
 - **Very fast flicks** can be cut short at the edge of the primary monitor,
   because the cursor is held at its centre.
 
-A Windows system service could lift the first three later (D9).
+A Windows system service could lift the ones about the secure desktop and
+elevated apps later (D9).
 
 A safety net: hooks belong to the engine process. If it exits or crashes, all
 input goes back to Windows at once. Ctrl+Alt+Del always works.
@@ -114,8 +129,8 @@ The summary shows the slowest hook call in microseconds.
 
 - The remote-mode rules and the scan code table are unit-tested in
   `engine/core/tests`.
-- The real hooks have tests in `engine/platform/windows/tests`. These inject
-  real input into the desktop: they press F23 and F24, nudge the pointer and
+- The real hooks have tests in `engine/platform/windows/tests`
+  (`windows_capture_test.cpp`). These inject real input into the desktop: they press F23 and F24, nudge the pointer and
   the wheel, and briefly hide and hold the cursor. They therefore run only on
   request:
 

@@ -2,10 +2,13 @@
 
 #include <chrono>
 #include <cstdint>
+#include <optional>
+#include <string>
 #include <variant>
 
 #include "edgecross/core/bounded_queue.hpp"
 #include "edgecross/core/input_link.hpp"
+#include "edgecross/core/layout.hpp"
 #include "edgecross/core/peer_link.hpp"
 #include "edgecross/core/remote_mode.hpp"
 
@@ -15,14 +18,16 @@ namespace edgecross::core {
 // and the network threads put them in without waiting.
 class ControllerInbox final : public CaptureListener {
 public:
-    struct RemoteModeChanged {
-        bool remote;
+    struct Entered {
+        std::optional<Point> at;
     };
-    using Event = std::variant<InputEvent, RemoteModeChanged, LinkEvent>;
+    struct Left {};
+    using Event = std::variant<InputEvent, Entered, Left, LinkEvent>;
 
     explicit ControllerInbox(std::size_t capacity = 4096) : queue_(capacity) {}
 
-    void on_remote_mode_changed(bool remote) override { queue_.push(RemoteModeChanged{remote}); }
+    void on_enter_remote_mode(std::optional<Point> at) override { queue_.push(Entered{at}); }
+    void on_leave_remote_mode(std::optional<Point>) override { queue_.push(Left{}); }
     void forward(const InputEvent& event) override { queue_.push(event); }
     void on_link_event(LinkEvent event) { queue_.push(std::move(event)); }
 
@@ -34,12 +39,15 @@ private:
 // The device with the keyboard and mouse. Sends the input captured in remote
 // mode to the other device, and only lets the user enter remote mode while
 // that device is connected: if the connection drops, control comes back here.
+// Once it knows both devices' monitors, it arranges them as `layout` says, so
+// the pointer can cross at the edges.
 //
 // Call everything from one thread; the inbox may be filled from others.
 class Controller final : private DeviceLinkHandler {
 public:
+    // Without a layout, only hotkeys switch between the devices.
     Controller(DeviceInfo self, ControllerInbox& inbox, PeerLink& link, RemoteModeControl& capture,
-               StatusReport report);
+               MonitorSource monitors, std::optional<LayoutConfig> layout, StatusReport report);
 
     // Waits up to `wait` for something to happen, then handles everything
     // that is waiting.
@@ -54,12 +62,17 @@ private:
     void on_message(const v1::StreamMessage& message) override;
     void on_message(const v1::DatagramMessage& message) override;
     void on_disconnected() override;
+    void on_peer_monitors(const DeviceMonitors& theirs);
 
+    const std::string name_;
     ControllerInbox& inbox_;
     RemoteModeControl& capture_;
+    MonitorSource monitors_;
+    std::optional<LayoutConfig> layout_;
     InputSender sender_;
     DeviceLink link_;
     std::string peer_name_;
+    bool peer_exact_pointer_ = false;
 };
 
 }  // namespace edgecross::core

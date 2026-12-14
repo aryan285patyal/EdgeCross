@@ -203,10 +203,15 @@ struct PortalInjector::Impl {
         }
     }
 
-    // A device GNOME has resumed that has `capability`, or nullptr.
+    // Whether GNOME has resumed `d` and it has `capability`.
+    [[nodiscard]] static bool is_usable(const Device& d, ei_device_capability capability) {
+        return d.emulating && ei_device_has_capability(d.device, capability);
+    }
+
+    // The first usable device with `capability`, or nullptr.
     [[nodiscard]] ei_device* usable(ei_device_capability capability) const {
         for (const Device& d : devices) {
-            if (d.emulating && ei_device_has_capability(d.device, capability)) return d.device;
+            if (is_usable(d, capability)) return d.device;
         }
         return nullptr;
     }
@@ -372,17 +377,26 @@ void PortalInjector::process_events_for(std::chrono::milliseconds duration) {
     } while (Clock::now() < deadline);
 }
 
+bool PortalInjector::exact_pointer() const {
+    return impl_->usable(EI_DEVICE_CAP_POINTER_ABSOLUTE) != nullptr;
+}
+
 void PortalInjector::move_to(double x, double y) {
     Impl& s = *impl_;
     s.throw_if_closed();
-    if (ei_device* device = s.usable(EI_DEVICE_CAP_POINTER_ABSOLUTE)) {
-        if (ei_device_get_region_at(device, x, y) == nullptr) {
-            throw std::out_of_range("(" + std::to_string(x) + ", " + std::to_string(y) +
-                                    ") is outside every screen region GNOME reported");
+    if (exact_pointer()) {
+        // Usually one device covers all monitors, but GNOME may also make one for each.
+        for (const Impl::Device& d : s.devices) {
+            if (!Impl::is_usable(d, EI_DEVICE_CAP_POINTER_ABSOLUTE) ||
+                ei_device_get_region_at(d.device, x, y) == nullptr) {
+                continue;
+            }
+            ei_device_pointer_motion_absolute(d.device, x, y);
+            s.frame(d.device);
+            return;
         }
-        ei_device_pointer_motion_absolute(device, x, y);
-        s.frame(device);
-        return;
+        throw std::out_of_range("(" + std::to_string(x) + ", " + std::to_string(y) +
+                                ") is outside every screen region GNOME reported");
     }
     // No absolute pointer: push the pointer into the top-left corner, then move
     // by (x, y). Only exact if GNOME applies no pointer acceleration.

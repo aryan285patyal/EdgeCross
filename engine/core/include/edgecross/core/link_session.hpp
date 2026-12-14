@@ -11,7 +11,7 @@
 namespace edgecross::core {
 
 // Raise this when older versions would misbehave with the new messages.
-inline constexpr std::uint32_t link_protocol_version = 1;
+inline constexpr std::uint32_t link_protocol_version = 2;
 
 struct DeviceInfo {
     std::string name;
@@ -45,6 +45,9 @@ public:
     virtual bool send_stream(std::string bytes) = 0;
     virtual bool send_datagram(std::string bytes) = 0;
 };
+
+// Sends one message on the stream, in the format LinkSession reads.
+void send_message(LinkTransport& transport, const v1::StreamMessage& message);
 
 // Receives what a LinkSession lets through.
 class LinkSessionHandler {

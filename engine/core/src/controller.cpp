@@ -5,10 +5,10 @@
 namespace edgecross::core {
 
 Controller::Controller(DeviceInfo self, ControllerInbox& inbox, PeerLink& link, RemoteModeControl& capture,
-                       StatusReport report)
-    : inbox_(inbox), capture_(capture), sender_(link),
-      link_(std::move(self), link, *this, std::move(report)) {
-    capture_.allow_remote_mode(false);  // until the other device is connected
+                       MonitorSource monitors, std::optional<LayoutConfig> layout, StatusReport report)
+    : name_(self.name), inbox_(inbox), capture_(capture), monitors_(std::move(monitors)), layout_(std::move(layout)),
+      sender_(link), link_(std::move(self), link, *this, std::move(report)) {
+    capture_.disallow_remote_mode();  // until the other device is connected
 }
 
 void Controller::run_once(std::chrono::milliseconds wait) {
@@ -18,7 +18,7 @@ void Controller::run_once(std::chrono::milliseconds wait) {
 }
 
 void Controller::stop() {
-    capture_.allow_remote_mode(false);
+    capture_.disallow_remote_mode();
     link_.close(CloseReason::normal, "");
 }
 
@@ -27,11 +27,11 @@ void Controller::handle(const ControllerInbox::Event& event) {
         sender_.send(*input);
     } else if (const auto* link = std::get_if<LinkEvent>(&event)) {
         link_.handle(*link);
-    } else if (!std::get<ControllerInbox::RemoteModeChanged>(event).remote) {
+    } else if (std::holds_alternative<ControllerInbox::Left>(event)) {
         if (sender_.active()) link_.report("This device has control again.");
         sender_.leave();
     } else if (link_.ready()) {
-        sender_.enter();
+        sender_.enter(std::get<ControllerInbox::Entered>(event).at, peer_exact_pointer_);
         link_.report("Controlling " + peer_name_ + ".");
     } else {
         capture_.leave_remote_mode();  // the connection was lost at the same moment
@@ -41,15 +41,31 @@ void Controller::handle(const ControllerInbox::Event& event) {
 void Controller::on_ready(const DeviceInfo& peer) {
     peer_name_ = display_name(peer);
     link_.report_connected(peer);
-    capture_.allow_remote_mode(true);
+    link_.send_monitors(monitors_());
 }
 
-// Only the controlling device sends input, so there is nothing to handle yet.
-void Controller::on_message(const v1::StreamMessage&) {}
+// Only the controlling device sends input, so anything else is ignored.
+void Controller::on_message(const v1::StreamMessage& message) {
+    if (message.has_monitors()) on_peer_monitors(from_wire(message.monitors()));
+}
 void Controller::on_message(const v1::DatagramMessage&) {}
 
+void Controller::on_peer_monitors(const DeviceMonitors& theirs) {
+    const std::vector<Monitor> ours = monitors_().monitors;
+    peer_exact_pointer_ = theirs.exact_pointer;
+    link_.report("Monitors of " + name_ + ": " + describe(ours) + ".");
+    link_.report("Monitors of " + peer_name_ + ": " + describe(theirs.monitors) + ".");
+    ComposedLayout composed;
+    if (layout_) composed = compose_layout(*layout_, name_, ours, peer_name_, theirs.monitors);
+    for (const std::string& problem : composed.problems) link_.report(problem);
+    if (composed.layout && !theirs.exact_pointer) {
+        link_.report(peer_name_ + " cannot place its pointer exactly, so it gets movement amounts instead.");
+    }
+    capture_.allow_remote_mode(std::move(composed.layout));
+}
+
 void Controller::on_disconnected() {
-    capture_.allow_remote_mode(false);
+    capture_.disallow_remote_mode();
     if (sender_.active()) link_.report("The connection was lost, so this device has control again.");
     sender_.reset();
 }

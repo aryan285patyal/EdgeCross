@@ -7,6 +7,9 @@ add_library(edgecross_core
   src/input.cpp
   src/inject_test.cpp
   src/scancode.cpp
+  src/hotkey.cpp
+  src/monitor.cpp
+  src/layout.cpp
   src/remote_mode.cpp
   src/frame.cpp
   src/pem.cpp
@@ -31,7 +34,11 @@ if(EDGECROSS_BUILD_TESTS)
     tests/input_test.cpp
     tests/inject_test_test.cpp
     tests/scancode_test.cpp
+    tests/hotkey_test.cpp
+    tests/monitor_test.cpp
+    tests/layout_test.cpp
     tests/remote_mode_test.cpp
+    tests/edge_switch_test.cpp
     tests/bounded_queue_test.cpp
     tests/frame_test.cpp
     tests/pem_test.cpp
