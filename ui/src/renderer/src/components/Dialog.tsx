@@ -1,4 +1,5 @@
-import { useEffect, useId, useRef, type ReactNode } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import './Dialog.css'
 
 interface DialogProps {
@@ -10,29 +11,42 @@ interface DialogProps {
   children: ReactNode
 }
 
-/** Open for as long as it is rendered. The rest of the window is blocked meanwhile. */
+/**
+ * Open for as long as it is rendered. Blocks the screens meanwhile, but not the
+ * title bar. The browser's own modal dialog would block that too, and with it
+ * moving and closing the window.
+ */
 export function Dialog({ title, onClose, actions, children }: DialogProps): React.JSX.Element {
-  const ref = useRef<HTMLDialogElement>(null)
+  const ref = useRef<HTMLDivElement>(null)
   const titleId = useId()
-  useEffect(() => {
-    const dialog = ref.current
-    dialog?.showModal()
-    return () => dialog?.close() // gives the focus back
+
+  useLayoutEffect(() => {
+    const opener = document.activeElement
+    const workspace = document.getElementById('workspace')
+    workspace?.setAttribute('inert', '')
+    ref.current?.focus()
+    return () => {
+      workspace?.removeAttribute('inert')
+      if (opener instanceof HTMLElement) opener.focus()
+    }
   }, [])
-  return (
-    <dialog
-      ref={ref}
-      className="dialog"
-      aria-labelledby={titleId}
-      onKeyDown={(event) => {
-        if (event.key !== 'Escape') return
-        event.preventDefault() // the owner decides, by no longer rendering it
-        onClose()
-      }}
-    >
-      <h2 id={titleId}>{title}</h2>
-      {children}
-      <footer>{actions}</footer>
-    </dialog>
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape') onClose()
+    }
+    document.addEventListener('keydown', onKeyDown)
+    return () => document.removeEventListener('keydown', onKeyDown)
+  }, [onClose])
+
+  return createPortal(
+    <div className="dialog-backdrop">
+      <div ref={ref} className="dialog" role="dialog" aria-modal aria-labelledby={titleId} tabIndex={-1}>
+        <h2 id={titleId}>{title}</h2>
+        {children}
+        <footer>{actions}</footer>
+      </div>
+    </div>,
+    document.body
   )
 }

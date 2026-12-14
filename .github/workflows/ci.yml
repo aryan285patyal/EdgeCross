@@ -131,8 +131,9 @@ jobs:
 
       # To compare how the app looks on both systems.
       - name: Keep the screenshots
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
         with:
           name: screenshots-${{ matrix.preset }}
           path: ${{ runner.temp }}/*.png
-          if-no-files-found: error
+          if-no-files-found: ignore

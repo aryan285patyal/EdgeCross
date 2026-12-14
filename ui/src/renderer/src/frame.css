@@ -3,12 +3,16 @@
    are connected in a layout. */
 .frame {
   display: grid;
-  grid-template: 40px 1fr / 208px 1fr;
+  grid-template-rows: var(--title-bar-height) minmax(0, 1fr);
   height: 100%;
 }
 
+.workspace {
+  display: grid;
+  grid-template-columns: 208px minmax(0, 1fr);
+}
+
 .title-bar {
-  grid-column: 1 / -1;
   display: flex;
   gap: 10px;
   align-items: center;
@@ -94,6 +98,7 @@
 }
 
 .panel {
+  min-height: 0;
   overflow: auto;
   padding: 32px 36px 40px;
   background: var(--panel);

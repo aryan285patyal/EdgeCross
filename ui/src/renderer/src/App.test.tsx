@@ -3,12 +3,12 @@ import { act, cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { EngineSnapshot } from '@shared/engine-status'
 import type { ThemeChoice } from '@shared/theme'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
 
 const endpoint = '/run/user/1000/edgecross/engine.sock'
 const connected: EngineSnapshot = { endpoint, status: { state: 'connected', version: '1.2.3' } }
-const notRunning: EngineSnapshot = { endpoint, status: { state: 'not-running', reason: 'ENOENT' } }
+const notRunning: EngineSnapshot = { endpoint, status: { state: 'not-running', reason: 'No such file' } }
 
 // Stands in for what the preload script offers.
 function fakeApi(snapshot: EngineSnapshot, theme: ThemeChoice) {
@@ -45,16 +45,6 @@ async function open(snapshot = connected, theme: ThemeChoice = 'system') {
   await act(async () => render(<App />))
 }
 
-beforeEach(() => {
-  // jsdom has no modal dialogs.
-  HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
-    this.open = true
-  }
-  HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) {
-    this.open = false
-    this.dispatchEvent(new Event('close'))
-  }
-})
 afterEach(cleanup)
 
 const heading = () => screen.getByRole('heading', { level: 1 }).textContent
@@ -96,15 +86,50 @@ describe('engine status', () => {
     await userEvent.click(screen.getByRole('button', { name: 'How to start it' }))
     const dialog = within(screen.getByRole('dialog', { name: 'Start the engine' }))
     expect(dialog.getByLabelText<HTMLInputElement>('Address').value).toBe(endpoint)
+    expect(dialog.getByText(/No such file/)).toBeTruthy()
     await userEvent.click(dialog.getByRole('button', { name: 'Close' }))
     expect(screen.queryByRole('dialog')).toBeNull()
   })
 
-  it('closes that explanation when the engine starts', async () => {
+  it('closes that explanation for good when the engine starts', async () => {
     await open(notRunning)
     await userEvent.click(screen.getByRole('button', { name: 'How to start it' }))
     fake.engineBecomes(connected)
     expect(screen.queryByRole('dialog')).toBeNull()
+    fake.engineBecomes(notRunning)
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+})
+
+describe('an open dialog', () => {
+  const opener = () => screen.getByRole('button', { name: 'How to start it' })
+  const workspace = () => document.getElementById('workspace') as HTMLElement
+
+  it('takes the focus and gives it back', async () => {
+    await open(notRunning)
+    await userEvent.click(opener())
+    expect(screen.getByRole('dialog').contains(document.activeElement)).toBe(true)
+    await userEvent.keyboard('{Escape}')
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(document.activeElement).toBe(opener())
+  })
+
+  it('closes with Escape wherever the focus is', async () => {
+    await open(notRunning)
+    await userEvent.click(opener())
+    act(() => (document.activeElement as HTMLElement).blur())
+    await userEvent.keyboard('{Escape}')
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('blocks the screens but not the title bar', async () => {
+    await open(notRunning)
+    await userEvent.click(opener())
+    expect(workspace().hasAttribute('inert')).toBe(true)
+    expect(workspace().contains(screen.getByRole('button', { name: 'Close window' }))).toBe(false)
+    expect(workspace().contains(screen.getByRole('dialog'))).toBe(false)
+    await userEvent.keyboard('{Escape}')
+    expect(workspace().hasAttribute('inert')).toBe(false)
   })
 })
 
@@ -123,6 +148,17 @@ describe('theme', () => {
     await userEvent.click(navigation().getByRole('button', { name: 'Layout' }))
     await userEvent.click(navigation().getByRole('button', { name: 'Settings' }))
     expect(screen.getByRole<HTMLInputElement>('radio', { name: 'Light' }).checked).toBe(true)
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('says when the choice could not be saved', async () => {
+    await open()
+    fake.api.setTheme.mockRejectedValueOnce(new Error('EACCES'))
+    await userEvent.click(navigation().getByRole('button', { name: 'Settings' }))
+    await userEvent.click(screen.getByRole('radio', { name: 'Dark' }))
+    expect(screen.getByRole('alert').textContent).toMatch(/could not be saved/)
+    await userEvent.click(screen.getByRole('radio', { name: 'Light' }))
+    expect(screen.queryByRole('alert')).toBeNull()
   })
 })
 

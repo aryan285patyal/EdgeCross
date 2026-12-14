@@ -25,7 +25,7 @@
 .choices span {
   display: block;
   padding: 6px 16px;
-  border-radius: 5px;
+  border-radius: calc(var(--radius-small) - 1px); /* inside the border */
 }
 
 .choices label:hover span {

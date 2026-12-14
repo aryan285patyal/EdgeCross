@@ -1,3 +1,4 @@
+import { deskColor } from '@shared/theme'
 import { describe, expect, it } from 'vitest'
 import css from './tokens.css?raw'
 
@@ -39,12 +40,17 @@ const pairs: [string, string, number][] = [
   ['bad', 'card', text],
   ['ink', 'field', text],
   ['muted', 'field', text],
-  ['control-line', 'card', shape],
-  ['control-line', 'panel', shape]
+  ...['panel', 'card', 'field'].map((surface): [string, string, number] => ['control-line', surface, shape]),
+  ['accent', 'field', shape],
+  ['bad', 'field', shape]
 ]
 
 describe.each(['light', 'dark'] as const)('%s theme', (theme) => {
   it.each(pairs)('%s on %s has a contrast of at least %s', (front, back, minimum) => {
     expect(contrast(color(front, theme), color(back, theme))).toBeGreaterThanOrEqual(minimum)
+  })
+
+  it('has the same desk color in the main process', () => {
+    expect(deskColor[theme]).toBe(color('desk', theme))
   })
 })

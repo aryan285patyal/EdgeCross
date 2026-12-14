@@ -102,6 +102,11 @@ async function openApp() {
     /** 'light' or 'dark'; '' ends it. */
     pretendSystemThemeIs: (value) =>
       cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value }] }),
+    /** Pretends that the window has another size. Without numbers, ends that. */
+    resizePage: (width, height) =>
+      width
+        ? cdp('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 0, mobile: false })
+        : cdp('Emulation.clearDeviceMetricsOverride'),
     async press(key) {
       const event = { key, code: key, windowsVirtualKeyCode: { Escape: 27 }[key] }
       await cdp('Input.dispatchKeyEvent', { type: 'keyDown', ...event })
@@ -123,9 +128,13 @@ async function openApp() {
   }
 }
 
+function passed(description) {
+  console.log(`OK  ${description}`)
+}
+
 function check(description, ok) {
   if (!ok) throw new Error(`Failed: ${description}`)
-  console.log(`OK  ${description}`)
+  passed(description)
 }
 
 // 3. The engine status
@@ -134,7 +143,7 @@ await waitFor('"Engine connected"', async () => {
   const text = await app.text()
   return /Engine connected/.test(text) && /Version \d+\.\d+\.\d+/.test(text)
 })
-check('the window shows the connected engine and its version', true)
+passed('the window shows the connected engine and its version')
 
 // 4. The look: bundled fonts, every screen in both themes
 check(
@@ -145,46 +154,73 @@ check(
     return loaded.some((font) => font.family.includes('Instrument Sans'))
   })()`)
 )
-const background = () => app.evaluate('getComputedStyle(document.body).backgroundColor')
-const backgrounds = { Light: 'rgb(217, 221, 227)', Dark: 'rgb(30, 32, 38)' } // --desk in tokens.css
+/** 'Light' or 'Dark', judged by the red part of the background color. */
+const shownTheme = () =>
+  app.evaluate(`
+    parseInt(getComputedStyle(document.body).backgroundColor.match(/\\d+/)[0]) > 128 ? 'Light' : 'Dark'`)
+check('the theme follows the system at first', (await app.evaluate('window.edgecross.getTheme()')) === 'system')
+const systemTheme = await shownTheme()
 for (const theme of ['Light', 'Dark']) {
   await app.pretendSystemThemeIs(theme.toLowerCase())
-  await waitFor(`the ${theme} system theme`, async () => (await background()) === backgrounds[theme])
+  await waitFor(`the ${theme} system theme`, async () => (await shownTheme()) === theme)
 }
 await app.pretendSystemThemeIs('')
-check('the theme follows the system at first', true)
-for (const theme of ['Light', 'Dark']) {
+passed('the page follows a change of the system theme')
+const otherTheme = systemTheme === 'Light' ? 'Dark' : 'Light'
+for (const theme of [systemTheme, otherTheme]) {
   await app.click('Settings', 'nav')
   await app.click(theme)
-  await waitFor(`the ${theme} theme`, async () => (await background()) === backgrounds[theme])
+  await waitFor(`the ${theme} theme`, async () => (await shownTheme()) === theme)
   for (const screen of ['Settings', 'Layout', 'Devices']) {
     await app.click(screen, 'nav')
     const heading = await app.evaluate(`document.querySelector('h1').innerText`)
     if (heading !== screen) throw new Error(`Expected the ${screen} screen, but it shows ${heading}`)
     await app.screenshot(`${screen}-${theme}.png`.toLowerCase())
   }
-  check(`every screen opens in the ${theme} theme`, true)
+  passed(`every screen opens in the ${theme} theme`)
 }
+await app.resizePage(720, 480) // the smallest window, see src/main/index.ts
+for (const screen of ['Settings', 'Layout', 'Devices']) {
+  await app.click(screen, 'nav')
+  await app.screenshot(`${screen}-small.png`.toLowerCase())
+  const fits = await app.evaluate(`{
+    const panel = document.querySelector('main')
+    panel.scrollWidth <= panel.clientWidth
+  }`)
+  if (!fits) throw new Error(`The ${screen} screen is too wide for the smallest window`)
+}
+await app.resizePage()
+passed('every screen fits into the smallest window')
 
 // 5. The theme is remembered
 await app.close()
-check('closing the window ends the app', true)
+passed('closing the window ends the app')
 app = await openApp()
-await waitFor('the remembered theme', async () => (await background()) === backgrounds.Dark)
-check('the theme is remembered after a restart', true)
+// Not the theme of the system, so this cannot pass by accident.
+await waitFor('the remembered theme', async () => (await shownTheme()) === otherTheme)
+passed('the theme is remembered after a restart')
 
 // 6. The engine stops
 await waitFor('"Engine connected"', async () => /Engine connected/.test(await app.text()))
 engine.kill()
 await waitFor('"Engine not running"', async () => /Engine not running/.test(await app.text()))
-check('the window notices that the engine stopped', true)
+passed('the window notices that the engine stopped')
 await app.click('How to start it')
-await app.screenshot('dialog-dark.png')
-const dialogIsOpen = () => app.evaluate(`document.querySelector('dialog:modal') !== null`)
+await app.screenshot('dialog.png')
+const dialogIsOpen = () => app.evaluate(`document.querySelector('[role=dialog]') !== null`)
+/** Whether a click in the middle of this element would reach it. */
+const canClick = (selector) =>
+  app.evaluate(`{
+    const element = document.querySelector(${JSON.stringify(selector)})
+    const { x, y, width, height } = element.getBoundingClientRect()
+    element.contains(document.elementFromPoint(x + width / 2, y + height / 2))
+  }`)
 check('the explanation opens', await dialogIsOpen())
+check('it blocks the screens', !(await canClick('nav button')))
+check('it does not block the window buttons', await canClick('[aria-label="Close window"]'))
 await app.press('Escape')
 check('Escape closes the explanation', !(await dialogIsOpen()))
-await app.screenshot('not-running-dark.png')
+await app.screenshot('not-running.png')
 
 cleanup()
 process.exit(0)

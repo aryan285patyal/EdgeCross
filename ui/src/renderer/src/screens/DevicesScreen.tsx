@@ -23,20 +23,40 @@ export function DevicesScreen({ snapshot }: { snapshot: EngineSnapshot }): React
 }
 
 function EngineDetails({ snapshot: { status, endpoint } }: { snapshot: EngineSnapshot }): React.JSX.Element {
+  switch (status.state) {
+    case 'connecting':
+      return <p className="muted">Looking for the engine.</p>
+    case 'connected':
+      return <p className="muted">Version {status.version}</p>
+    case 'not-running':
+      return <MissingEngine endpoint={endpoint} reason={status.reason} />
+  }
+}
+
+interface MissingEngineProps {
+  endpoint: string
+  /** Why the last try to reach it failed. */
+  reason: string
+}
+
+function MissingEngine(props: MissingEngineProps): React.JSX.Element {
   const [explaining, setExplaining] = useState(false)
-  if (status.state === 'connected') return <p className="muted">Version {status.version}</p>
   return (
     <>
       <p className="muted">The engine shares the keyboard and mouse in the background. Nothing is shared without it.</p>
       <Button variant="primary" onClick={() => setExplaining(true)}>
         How to start it
       </Button>
-      {explaining ? <StartEngineDialog endpoint={endpoint} onClose={() => setExplaining(false)} /> : null}
+      {explaining ? <StartEngineDialog {...props} onClose={() => setExplaining(false)} /> : null}
     </>
   )
 }
 
-function StartEngineDialog({ endpoint, onClose }: { endpoint: string; onClose: () => void }): React.JSX.Element {
+function StartEngineDialog({
+  endpoint,
+  reason,
+  onClose
+}: MissingEngineProps & { onClose: () => void }): React.JSX.Element {
   return (
     <Dialog
       title="Start the engine"
@@ -57,6 +77,7 @@ function StartEngineDialog({ endpoint, onClose }: { endpoint: string; onClose: (
         readOnly
         value={endpoint}
       />
+      <p className="muted">Last try: {reason}</p>
     </Dialog>
   )
 }

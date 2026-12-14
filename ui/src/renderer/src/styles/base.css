@@ -73,11 +73,26 @@ input {
   white-space: nowrap;
 }
 
+/* The OS would draw its own scrollbars. */
+::-webkit-scrollbar {
+  width: 14px;
+  height: 14px;
+}
+
+::-webkit-scrollbar-thumb {
+  border: 4px solid transparent; /* a gap around the thumb */
+  border-radius: 7px;
+  background: var(--control-line) padding-box;
+}
+
+::-webkit-scrollbar-corner {
+  background: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   ::before,
-  ::after,
-  ::backdrop {
+  ::after {
     animation: none !important;
     transition: none !important;
   }

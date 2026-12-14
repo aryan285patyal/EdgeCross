@@ -33,15 +33,27 @@ export function useWindowMaximized(): boolean {
   return useMainProcessValue(window.edgecross.isWindowMaximized, window.edgecross.onWindowMaximized) ?? false
 }
 
-/** The chosen theme, null until it is known, and a function that changes it. */
-export function useTheme(): [ThemeChoice | null, (theme: ThemeChoice) => void] {
-  const [theme, setTheme] = useState<ThemeChoice | null>(null)
+export interface Theme {
+  choice: ThemeChoice
+  /** Whether the choice will be forgotten when the app closes. */
+  notSaved: boolean
+  choose: (choice: ThemeChoice) => void
+}
+
+/** The theme, or null until it is known. */
+export function useTheme(): Theme | null {
+  const [choice, setChoice] = useState<ThemeChoice | null>(null)
+  const [notSaved, setNotSaved] = useState(false)
   useEffect(() => {
-    void window.edgecross.getTheme().then(setTheme)
+    void window.edgecross.getTheme().then(setChoice)
   }, [])
-  const change = (next: ThemeChoice): void => {
-    setTheme(next)
-    void window.edgecross.setTheme(next)
+  if (choice === null) return null
+  const choose = (next: ThemeChoice): void => {
+    setChoice(next)
+    window.edgecross.setTheme(next).then(
+      () => setNotSaved(false),
+      () => setNotSaved(true)
+    )
   }
-  return [theme, change]
+  return { choice, notSaved, choose }
 }

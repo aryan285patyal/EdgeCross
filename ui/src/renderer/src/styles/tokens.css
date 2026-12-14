@@ -1,6 +1,6 @@
 /* Every color, size and font of the app. Each color has a light and a dark
    value; which one applies follows the color scheme that the main process sets
-   (src/main/index.ts). contrast.test.ts checks that text stays readable. */
+   (src/main/index.ts). tokens.test.ts checks that text stays readable. */
 :root {
   color-scheme: light dark;
 
@@ -40,4 +40,8 @@
   --radius-small: 6px;
   --radius: 10px;
   --radius-large: 16px;
+
+  --title-bar-height: 40px;
+  --shadow: 0 24px 60px rgb(0 0 0 / 35%);
+  --backdrop: rgb(10 12 16 / 50%);
 }

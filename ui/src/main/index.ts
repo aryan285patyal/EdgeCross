@@ -2,7 +2,7 @@
 import { join } from 'node:path'
 import { app, BrowserWindow, ipcMain, nativeTheme, type WebContents } from 'electron'
 import type { EngineSnapshot } from '../shared/engine-status'
-import { isThemeChoice } from '../shared/theme'
+import { deskColor, isThemeChoice } from '../shared/theme'
 import { EngineClient } from './engine-client'
 import { defaultEndpoint } from './endpoint'
 import { loadTheme, saveTheme } from './theme-store'
@@ -14,6 +14,10 @@ function snapshot(): EngineSnapshot {
   return { endpoint, status: engine.status }
 }
 
+function windowColor(): string {
+  return nativeTheme.shouldUseDarkColors ? deskColor.dark : deskColor.light
+}
+
 function createWindow(): void {
   const window = new BrowserWindow({
     width: 960,
@@ -23,8 +27,7 @@ function createWindow(): void {
     show: false,
     title: 'EdgeCross',
     frame: false, // the page draws the title bar, so it looks the same on every OS
-    // Seen until the page is painted. The color --desk in tokens.css.
-    backgroundColor: nativeTheme.shouldUseDarkColors ? '#1e2026' : '#d9dde3',
+    backgroundColor: windowColor(), // seen until the page is painted, and while resizing
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       contextIsolation: true,
@@ -38,6 +41,10 @@ function createWindow(): void {
     window.webContents.send('window:maximized', window.isMaximized())
   window.on('maximize', reportMaximized)
   window.on('unmaximize', reportMaximized)
+
+  const updateColor = (): void => window.setBackgroundColor(windowColor())
+  nativeTheme.on('updated', updateColor)
+  window.once('closed', () => nativeTheme.off('updated', updateColor))
 
   // The UI never navigates away or opens other windows.
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))

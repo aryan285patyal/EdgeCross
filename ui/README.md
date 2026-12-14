@@ -23,12 +23,12 @@ the cursor crosses between monitors that touch, so the current navigation item
 also touches the content panel. And **buttons are keycaps**: they have a side,
 and go down when pressed.
 
-- **Colors, text sizes and corners** are in `styles/tokens.css`, each color with
+- **Colors, text sizes, corners and shadows** are in `styles/tokens.css`, each color with
   its light and its dark value. Use these, never a color of your own.
-  `contrast.test.ts` checks that they stay readable (WCAG AA): add a pair there
+  `tokens.test.ts` checks that they stay readable (WCAG AA): add a pair there
   when you put a color on a new background.
-- **Accent blue** marks the one main action, the current choice and the edge the
-  cursor crosses. Nothing else.
+- **Accent blue** marks the one main action, the current choice, the keyboard
+  focus, and the cursor and the edge it crosses. Nothing else.
 - **The monospace font** is for things to type or compare exactly: addresses,
   codes and commands.
 - **The theme** follows the OS until the user chooses one in Settings. The main
@@ -45,11 +45,12 @@ something, extend it there.
 | `Card` | One topic on a screen, with a title and optionally a status beside it |
 | `TextField` | A labelled text input, with a hint or an error that says how to fix it |
 | `ChoiceGroup` | One of a few options that are all visible |
-| `Dialog` | Blocks the window until it is answered. Open for as long as it is rendered |
+| `Dialog` | Blocks the screens until it is answered, but not the title bar. Open for as long as it is rendered |
 | `StatusBadge` | A state in words, with a colored dot: `ok`, `wait`, `bad` or `neutral` |
 | `Icon` | All icons. New ones go on the same 20 x 20 grid |
 
 ## A new screen
 
-Add its title to `screenTitles` in `App.tsx`, an icon with the same name to
-`Icon.tsx`, and the screen itself to `src/renderer/src/screens`.
+Put it into `src/renderer/src/screens` and add its title to `screenTitles` in
+`App.tsx`. `npm run typecheck` then names what is missing: its place in
+`Screen`, also in `App.tsx`, and an icon with the same name in `Icon.tsx`.

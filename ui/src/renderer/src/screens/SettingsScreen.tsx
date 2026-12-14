@@ -1,22 +1,21 @@
-import type { ThemeChoice } from '@shared/theme'
+import { themeChoices, type ThemeChoice } from '@shared/theme'
 import { Card } from '../components/Card'
 import { ChoiceGroup } from '../components/ChoiceGroup'
+import { StatusBadge } from '../components/StatusBadge'
+import type { Theme } from '../hooks'
 
-const themeOptions: { value: ThemeChoice; label: string }[] = [
-  { value: 'system', label: 'Same as system' },
-  { value: 'light', label: 'Light' },
-  { value: 'dark', label: 'Dark' }
-]
+const themeLabels: Record<ThemeChoice, string> = { system: 'Same as system', light: 'Light', dark: 'Dark' }
+const themeOptions = themeChoices.map((value) => ({ value, label: themeLabels[value] }))
 
-interface SettingsScreenProps {
-  theme: ThemeChoice
-  onThemeChange: (theme: ThemeChoice) => void
-}
-
-export function SettingsScreen({ theme, onThemeChange }: SettingsScreenProps): React.JSX.Element {
+export function SettingsScreen({ theme }: { theme: Theme }): React.JSX.Element {
   return (
     <Card title="Appearance">
-      <ChoiceGroup label="Theme" options={themeOptions} value={theme} onChange={onThemeChange} />
+      <ChoiceGroup label="Theme" options={themeOptions} value={theme.choice} onChange={theme.choose} />
+      {theme.notSaved ? (
+        <div role="alert">
+          <StatusBadge tone="bad">This could not be saved, so it only lasts until you close the window.</StatusBadge>
+        </div>
+      ) : null}
     </Card>
   )
 }

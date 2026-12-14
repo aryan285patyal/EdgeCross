@@ -11,6 +11,6 @@ export default defineConfig({
   test: {
     include: ['src/**/*.test.{ts,tsx}'],
     environment: 'node',
-    css: true // contrast.test.ts reads the colors
+    css: true // tokens.test.ts reads the colors
   }
 })
