@@ -41,6 +41,8 @@ void run_controller(const core::LinkConfig& config, const core::ConnectTo& peer,
     core::Controller controller({config.device_name, EDGECROSS_VERSION}, inbox, link, *capture, platform.monitors,
                                 config.layout, host.report, host.state_changed);
 
+    controller.set_layout_events(host.layout_events);
+
     host.state_changed({});
     host.report("Connecting to " + peer.host + ", UDP port " + std::to_string(peer.port) + ".");
     auto next_attempt = std::chrono::steady_clock::now();
@@ -58,6 +60,7 @@ void run_controller(const core::LinkConfig& config, const core::ConnectTo& peer,
         }
         if (host.take_ask_other_device()) controller.ask_peer_to_try_again();
         if (const auto locked = host.take_lock_request()) controller.set_locked(*locked);
+        if (const auto layout = host.take_layout()) controller.share_layout(*layout);
         controller.run_once(50ms);
         host.round_trip(controller.round_trip());
     }

@@ -25,7 +25,9 @@ add_library(edgecross_core
   src/pairing.cpp
   src/paired_devices.cpp
   src/pairing_api.cpp
-  src/discovery.cpp)
+  src/discovery.cpp
+  src/shared_layout.cpp
+  src/layout_api.cpp)
 add_library(edgecross::core ALIAS edgecross_core)
 
 find_package(OpenSSL REQUIRED)
@@ -61,7 +63,9 @@ if(EDGECROSS_BUILD_TESTS)
     tests/pairing_test.cpp
     tests/paired_devices_test.cpp
     tests/pairing_api_test.cpp
-    tests/discovery_test.cpp)
+    tests/discovery_test.cpp
+    tests/shared_layout_test.cpp
+    tests/layout_api_test.cpp)
   target_link_libraries(edgecross_core_tests
     PRIVATE edgecross::core GTest::gtest_main edgecross_warnings)
   gtest_discover_tests(edgecross_core_tests)

@@ -20,14 +20,17 @@
 
 #include <nlohmann/json.hpp>
 
+#include "edgecross/core/layout_api.hpp"
 #include "edgecross/core/pairing_api.hpp"
 #include "edgecross/core/tray.hpp"
 #include "edgecross/net/identity.hpp"
+#include "edgecross/platform/monitors.hpp"
 #include "edgecross/platform/paths.hpp"
 #include "edgecross/platform/tray.hpp"
 #include "edgecross/version.hpp"
 #include "exit_codes.hpp"
 #include "discovery_runner.hpp"
+#include "layout_store.hpp"
 #include "local_api.hpp"
 #include "paired_store.hpp"
 #include "pairing_runner.hpp"
@@ -219,9 +222,10 @@ private:
 class BackgroundLink {
 public:
     BackgroundLink(fs::path folder, PairedStore& store, const StopRequest& stop, ShownStatus& status,
-                   LinkRequests& requests, ConnectedDevice& connected)
+                   LinkRequests& requests, ConnectedDevice& connected, LayoutStore& layouts)
         : folder_(std::move(folder)),
           store_(store),
+          layouts_(layouts),
           stop_(stop),
           status_(status),
           requests_(requests),
@@ -253,6 +257,10 @@ private:
         config.certificate = identity.certificate;
         config.private_key = identity.private_key;
         for (const core::PairedDevice& device : devices) config.peer_certificates.push_back(device.certificate);
+        // The layout editor's layout replaces the one in link.json.
+        if (const core::SharedLayout shared = layouts_.layout(); !shared.config.placements.empty()) {
+            config.layout = shared.config;
+        }
 #ifdef _WIN32
         // This device connects, to the newest paired device it can reach.
         const auto newest = std::find_if(devices.rbegin(), devices.rend(),
@@ -297,6 +305,19 @@ private:
             host.round_trip = [this](std::optional<std::chrono::microseconds> time) {
                 connected_.set_round_trip(time);
             };
+            host.layout_events.peer_monitors = [this](const std::string& device, const core::DeviceMonitors& monitors) {
+                layouts_.remember(device, monitors.monitors);
+            };
+            host.layout_events.received = [this](const core::SharedLayout& layout) {
+                if (layouts_.adopt(layout)) report_("Using the monitor layout edited on " + layout.edited_by + ".");
+            };
+            host.take_layout = [this, shared = std::optional<std::uint64_t>()]() mutable {
+                const std::uint64_t generation = layouts_.generation();
+                if (shared == generation) return std::optional<core::SharedLayout>();
+                shared = generation;
+                core::SharedLayout layout = layouts_.layout();
+                return layout.edited() ? std::optional(std::move(layout)) : std::nullopt;
+            };
             // Tell the connected device when it was removed here, so it removes this one too.
             host.stop_reason = [this] {
                 const auto peer = connected_.certificate();
@@ -338,6 +359,7 @@ private:
 
     const fs::path folder_;
     PairedStore& store_;
+    LayoutStore& layouts_;
     const StopRequest& stop_;
     ShownStatus& status_;
     LinkRequests& requests_;
@@ -356,7 +378,7 @@ void open_settings(ShownStatus& status, bool show_problem) {
 }
 
 void run_link_and_tray(const fs::path& folder, PairedStore& store, StopRequest& stop, ShownStatus& status,
-                       LinkRequests& requests, ConnectedDevice& connected) {
+                       LinkRequests& requests, ConnectedDevice& connected, LayoutStore& layouts) {
     std::promise<void> link_stopped;
 
     const auto on_action = [&](core::TrayAction action) {
@@ -378,7 +400,7 @@ void run_link_and_tray(const fs::path& folder, PairedStore& store, StopRequest& 
 
     const std::unique_ptr<core::Tray> tray = start_tray(on_action, on_session_end);  // destroyed first
     status.show_on(tray.get());
-    BackgroundLink(folder, store, stop, status, requests, connected).run();
+    BackgroundLink(folder, store, stop, status, requests, connected, layouts).run();
     link_stopped.set_value();
 }
 
@@ -491,6 +513,43 @@ core::PairingApi pairing_api(Pairing& pairing, PairedStore& store, ConnectedDevi
     return api;
 }
 
+// What the layout editor shows and saves (docs/layout.md).
+core::LayoutApi layout_api(const fs::path& folder, PairedStore& store, ConnectedDevice& connected,
+                           LayoutStore& layouts) {
+    const auto own_name = [folder] {
+        try {
+            return load_settings(folder).device_name;
+        } catch (const std::exception&) {
+            return platform::device_name();
+        }
+    };
+    core::LayoutApi api;
+    api.view = [&store, &connected, &layouts, own_name] {
+        const core::KnownMonitors known = layouts.known();
+        core::LayoutView view;
+        view.layout = layouts.layout();
+        const std::string name = own_name();
+        std::vector<core::Monitor> monitors = platform::read_monitors();
+        if (monitors.empty() && known.contains(name)) monitors = known.at(name);
+        view.devices.push_back({name, true, false, std::move(monitors)});
+        const auto sharing = connected.sharing_with();
+        for (const core::PairedDevice& device : store.devices()) {
+            const auto found = known.find(device.name);
+            view.devices.push_back({device.name, false, sharing == core::device_id(device.certificate),
+                                    found == known.end() ? std::vector<core::Monitor>() : found->second});
+        }
+        return view;
+    };
+    api.edit = [&layouts, own_name](const core::LayoutConfig& config) {
+        try {
+            layouts.edit(config, own_name());
+        } catch (const std::runtime_error& error) {
+            throw core::JsonRpcError(core::rpc_error::internal_error, error.what());
+        }
+    };
+    return api;
+}
+
 }  // namespace
 
 int run_background_engine(const BackgroundOptions& options) {
@@ -502,10 +561,13 @@ int run_background_engine(const BackgroundOptions& options) {
     std::unique_ptr<Pairing> pairing;
     ConnectedDevice connected;
     std::unique_ptr<EngineDiscovery> discovery;
+    std::unique_ptr<LayoutStore> layouts;
     std::function<void(core::JsonRpcDispatcher&)> more_methods;
     if (!options.api_only) {  // there is no link then
         store = std::make_unique<PairedStore>(options.settings_folder / "paired.json");
         discovery = std::make_unique<EngineDiscovery>(options.settings_folder, *store, connected);
+        layouts = std::make_unique<LayoutStore>(options.settings_folder / "layout.json");
+        if (!layouts->problem().empty()) print_line(layouts->problem());
         pairing = std::make_unique<Pairing>([folder = options.settings_folder] { return pairing_setup(folder); },
                                             *store,
                                             [&status](const PairingState& state) { status.set_pairing(state); });
@@ -516,6 +578,7 @@ int run_background_engine(const BackgroundOptions& options) {
         };
         more_methods = [&](core::JsonRpcDispatcher& dispatcher) {
             core::register_pairing_methods(dispatcher, pairing_api(*pairing, *store, connected, *discovery));
+            core::register_layout_methods(dispatcher, layout_api(options.settings_folder, *store, connected, *layouts));
         };
     }
     const LocalApi api(options.endpoint, stop, std::move(info), more_methods);
@@ -524,7 +587,7 @@ int run_background_engine(const BackgroundOptions& options) {
     if (options.api_only) {
         while (!stop.requested()) std::this_thread::sleep_for(50ms);
     } else {
-        run_link_and_tray(options.settings_folder, *store, stop, status, requests, connected);
+        run_link_and_tray(options.settings_folder, *store, stop, status, requests, connected, *layouts);
         pairing->cancel();
     }
     print_line("EdgeCross engine stopped");

@@ -53,6 +53,7 @@ void Controller::on_ready(const DeviceInfo& peer) {
     link_.report_connected(peer);
     link_.send_monitors(monitors_());
     link_.send_lock(*state_.locked);
+    if (shared_layout_) link_.send_layout(*shared_layout_);
     if (capture_blocked_) {
         link_.send_problem(ProblemKind::capture_blocked, false);
         state_.problem = problem_here(ProblemKind::capture_blocked, peer_name_);
@@ -115,14 +116,32 @@ void Controller::on_message(const v1::StreamMessage& message) {
     if (message.has_monitors()) on_peer_monitors(from_wire(message.monitors()));
     if (message.has_lock()) capture_.set_locked(message.lock().locked());
     if (message.has_problem()) on_peer_problem(message.problem());
+    if (message.has_layout()) layout_events_.received(from_wire(message.layout()));
 }
 void Controller::on_message(const v1::DatagramMessage&) {}
 
+void Controller::share_layout(const SharedLayout& layout) {
+    shared_layout_ = layout;
+    if (link_.ready()) link_.send_layout(layout);
+    if (layout.config.placements.empty()) return;
+    layout_ = layout.config;
+    if (peer_monitors_) apply_layout();
+}
+
 void Controller::on_peer_monitors(const DeviceMonitors& theirs) {
-    const std::vector<Monitor> ours = monitors_().monitors;
+    peer_monitors_ = theirs;
     peer_exact_pointer_ = theirs.exact_pointer;
-    link_.report("Monitors of " + name_ + ": " + describe(ours) + ".");
+    layout_events_.peer_monitors(peer_name_, theirs);
     link_.report("Monitors of " + peer_name_ + ": " + describe(theirs.monitors) + ".");
+    apply_layout();
+}
+
+// Arranges this device's and the other one's monitors as layout_ says, and
+// lets the pointer cross where they touch.
+void Controller::apply_layout() {
+    const DeviceMonitors& theirs = *peer_monitors_;
+    const std::vector<Monitor> ours = monitors_().monitors;
+    link_.report("Monitors of " + name_ + ": " + describe(ours) + ".");
     ComposedLayout composed;
     if (layout_) composed = compose_layout(*layout_, name_, ours, peer_name_, theirs.monitors);
     for (const std::string& problem : composed.problems) link_.report(problem);
@@ -133,6 +152,7 @@ void Controller::on_peer_monitors(const DeviceMonitors& theirs) {
 }
 
 void Controller::on_disconnected() {
+    peer_monitors_.reset();
     capture_.disallow_remote_mode();
     if (sender_.active()) link_.report("The connection was lost, so this device has control again.");
     sender_.reset();

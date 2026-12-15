@@ -159,6 +159,24 @@ class BackgroundEngineTest(unittest.TestCase):
         self.assertEqual([device["name"] for device in on_disk["devices"]], ["Laptop"])
         self.assertEqual(self.call("devices.remove", {"id": devices[0]["id"]})["error"]["code"], -32602)
 
+    def test_saves_the_layout_from_the_editor(self):
+        self.pair_with_a_device("Ubuntu", "AQID")
+        self.start()
+        layout = self.call("layout.get")["result"]
+        self.assertTrue(layout["devices"][0]["here"])
+        self.assertEqual(layout["devices"][1], {"name": "Ubuntu", "here": False, "connected": False, "monitors": []})
+        self.assertEqual(layout["placements"], [])
+        self.assertIsNone(layout["editedAt"])
+
+        placements = [{"device": "Ubuntu", "monitor": "DP-1", "x": 600, "y": 20.5}]
+        self.assertEqual(self.call("layout.set", {"placements": placements})["result"], {})
+        layout = self.call("layout.get")["result"]
+        self.assertEqual(layout["placements"], placements)
+        self.assertEqual(layout["editedBy"], layout["devices"][0]["name"])
+        on_disk = json.loads((self.settings / "layout.json").read_text(encoding="utf-8"))
+        self.assertEqual(on_disk["monitors"], placements)
+        self.assertEqual(self.call("layout.set", {"placements": "everywhere"})["error"]["code"], -32602)
+
     def test_rejects_a_code_that_is_not_six_digits(self):
         self.start()
         answer = self.call("pairing.enterCode", {"address": "192.0.2.1", "code": "12345"})

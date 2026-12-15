@@ -12,6 +12,7 @@
 #include "edgecross/core/link_session.hpp"
 #include "edgecross/core/monitor.hpp"
 #include "edgecross/core/problem.hpp"
+#include "edgecross/core/shared_layout.hpp"
 
 namespace edgecross::core {
 
@@ -121,6 +122,7 @@ public:
     void send_lock(bool locked);
     void send_problem(ProblemKind kind, bool solved);
     void send_try_again();
+    void send_layout(const SharedLayout& layout);
 
     // Sends a Ping once a second while connected. Call it often.
     void ping_if_due(std::chrono::steady_clock::time_point now);
