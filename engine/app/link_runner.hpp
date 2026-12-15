@@ -1,5 +1,6 @@
 #pragma once
 
+#include <chrono>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -39,6 +40,9 @@ struct LinkHost {
     std::function<void(const core::LinkEvent&)> watch_link = [](const core::LinkEvent&) {};
     // Why the link closes once a stop was requested, for the other device.
     std::function<core::CloseReason()> stop_reason = [] { return core::CloseReason::normal; };
+    // The round trip to the other device, often; unknown while not connected.
+    std::function<void(std::optional<std::chrono::microseconds>)> round_trip =
+        [](std::optional<std::chrono::microseconds>) {};
 };
 
 // What run_controller() needs from the platform.

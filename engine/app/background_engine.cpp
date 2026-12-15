@@ -27,6 +27,7 @@
 #include "edgecross/platform/tray.hpp"
 #include "edgecross/version.hpp"
 #include "exit_codes.hpp"
+#include "discovery_runner.hpp"
 #include "local_api.hpp"
 #include "paired_store.hpp"
 #include "pairing_runner.hpp"
@@ -186,18 +187,45 @@ public:
         return std::exchange(unpaired_by_peer_, std::nullopt);
     }
 
+    void set_sharing(bool sharing) {
+        const std::lock_guard lock(mutex_);
+        sharing_ = sharing;
+        if (!sharing) round_trip_.reset();
+    }
+    void set_round_trip(std::optional<std::chrono::microseconds> time) {
+        const std::lock_guard lock(mutex_);
+        round_trip_ = time;
+    }
+    // The id of the paired device that the link shares with, for "devices.list".
+    [[nodiscard]] std::optional<std::string> sharing_with() const {
+        const std::lock_guard lock(mutex_);
+        if (!sharing_ || !certificate_) return std::nullopt;
+        return core::device_id(*certificate_);
+    }
+    [[nodiscard]] std::optional<std::chrono::microseconds> round_trip() const {
+        const std::lock_guard lock(mutex_);
+        return round_trip_;
+    }
+
 private:
     mutable std::mutex mutex_;
     std::uint64_t connection_ = 0;
     std::optional<core::Bytes> certificate_;
     std::optional<core::Bytes> unpaired_by_peer_;
+    bool sharing_ = false;  // the devices said Hello to each other
+    std::optional<std::chrono::microseconds> round_trip_;
 };
 
 class BackgroundLink {
 public:
     BackgroundLink(fs::path folder, PairedStore& store, const StopRequest& stop, ShownStatus& status,
-                   LinkRequests& requests)
-        : folder_(std::move(folder)), store_(store), stop_(stop), status_(status), requests_(requests) {}
+                   LinkRequests& requests, ConnectedDevice& connected)
+        : folder_(std::move(folder)),
+          store_(store),
+          stop_(stop),
+          status_(status),
+          requests_(requests),
+          connected_(connected) {}
 
     // Keeps the link running until a stop is requested.
     void run() {
@@ -255,6 +283,7 @@ private:
         try {
             LinkHost host{[this, devices_changed] { return stop_.requested() || devices_changed(); }, report_,
                           [this](const core::LinkState& state) {
+                              connected_.set_sharing(state.phase != core::LinkState::Phase::disconnected);
                               status_.update([&](core::EngineStatus& status) {
                                   status.link = state;
                                   status.problem = state.problem;
@@ -265,6 +294,9 @@ private:
             host.take_ask_other_device = [this] { return requests_.take_ask_other_device(); };
             host.answer_problems = true;
             host.watch_link = [this](const core::LinkEvent& event) { connected_.watch(event); };
+            host.round_trip = [this](std::optional<std::chrono::microseconds> time) {
+                connected_.set_round_trip(time);
+            };
             // Tell the connected device when it was removed here, so it removes this one too.
             host.stop_reason = [this] {
                 const auto peer = connected_.certificate();
@@ -276,8 +308,10 @@ private:
                 return still_paired ? core::CloseReason::normal : core::CloseReason::unpaired;
             };
             run_link(link_config(devices), host);
+            connected_.set_sharing(false);
             return;
         } catch (const std::exception& error) {
+            connected_.set_sharing(false);
             report_(error.what());
             problem = describe_link_failure(error);
         }
@@ -307,7 +341,7 @@ private:
     const StopRequest& stop_;
     ShownStatus& status_;
     LinkRequests& requests_;
-    ConnectedDevice connected_;
+    ConnectedDevice& connected_;
     const core::StatusReport report_ = status_printer();
 };
 
@@ -322,7 +356,7 @@ void open_settings(ShownStatus& status, bool show_problem) {
 }
 
 void run_link_and_tray(const fs::path& folder, PairedStore& store, StopRequest& stop, ShownStatus& status,
-                       LinkRequests& requests) {
+                       LinkRequests& requests, ConnectedDevice& connected) {
     std::promise<void> link_stopped;
 
     const auto on_action = [&](core::TrayAction action) {
@@ -344,7 +378,7 @@ void run_link_and_tray(const fs::path& folder, PairedStore& store, StopRequest& 
 
     const std::unique_ptr<core::Tray> tray = start_tray(on_action, on_session_end);  // destroyed first
     status.show_on(tray.get());
-    BackgroundLink(folder, store, stop, status, requests).run();
+    BackgroundLink(folder, store, stop, status, requests, connected).run();
     link_stopped.set_value();
 }
 
@@ -356,9 +390,89 @@ PairingSetup pairing_setup(const fs::path& folder) {
     return setup;
 }
 
-core::PairingApi pairing_api(Pairing& pairing, PairedStore& store) {
+// On Windows, the first start of discovery makes the firewall ask whether
+// EdgeCross may use the network. So it starts only once the settings app looks
+// for devices, where the user can read why, and at every engine start after
+// that (docs/discovery.md). This file remembers that it started once.
+constexpr const char* discovery_marker = "discovery-started";
+
+class EngineDiscovery {
+public:
+    EngineDiscovery(const fs::path& folder, PairedStore& store, ConnectedDevice& connected)
+        : folder_(folder), store_(store), connected_(connected) {
+        core::Announcement self{{}, platform::device_name(), core::default_link_port, core::link_protocol_version,
+                                EDGECROSS_VERSION};
+        try {
+            const core::LinkConfig settings = load_settings(folder);
+            self.name = settings.device_name;
+            if (const auto* listen = std::get_if<core::ListenOn>(&settings.role)) self.port = listen->port;
+        } catch (const std::exception&) {
+            // The link reports the broken link.json; announce the defaults meanwhile.
+        }
+        try {
+            self.id = core::device_id(net::load_or_create_identity(folder).certificate_der);
+        } catch (const std::exception& error) {
+            error_ = std::string("Cannot look for other devices: ") + error.what() + ".";
+            return;
+        }
+        discovery_ = std::make_unique<Discovery>(std::move(self),
+                                                 [this](const core::NearbyDevice& heard) { follow(heard); });
+#ifdef _WIN32
+        std::error_code ignored;
+        if (fs::exists(folder_ / discovery_marker, ignored)) discovery_->start();
+#else
+        discovery_->start();  // Ubuntu asks nothing; others must find it to pair
+#endif
+    }
+
+    void start() {
+        if (!discovery_ || discovery_->started()) return;
+        discovery_->start();
+        std::error_code ignored;
+        fs::create_directories(folder_, ignored);
+        std::ofstream(folder_ / discovery_marker) << "EdgeCross looked for devices on the network once.\n";
+    }
+
+    core::NearbyList nearby() {
+        if (!discovery_) return {{}, error_};
+        start();
+        return {discovery_->nearby(), discovery_->error()};
+    }
+
+private:
+    // A paired device that moved to another address in the local network is
+    // reached there from now on.
+    void follow(const core::NearbyDevice& heard) {
+        if (connected_.sharing_with() == heard.device.id) return;  // its address works
+        for (const core::PairedDevice& device : store_.devices()) {
+            if (core::device_id(device.certificate) != heard.device.id || !device.address) continue;
+            const auto moved = core::followed_address(*device.address, heard.address, heard.device.port);
+            if (!moved) return;
+            try {
+                if (store_.set_address(heard.device.id, *moved)) {
+                    print_line("Found " + device.name + " at " + core::format_device_address(*moved) + ".");
+                }
+            } catch (const std::exception& error) {
+                print_line(error.what());
+            }
+            return;
+        }
+    }
+
+    const fs::path folder_;
+    PairedStore& store_;
+    ConnectedDevice& connected_;
+    std::string error_;
+    std::unique_ptr<Discovery> discovery_;  // last: its thread calls follow()
+};
+
+core::PairingApi pairing_api(Pairing& pairing, PairedStore& store, ConnectedDevice& connected,
+                             EngineDiscovery& discovery) {
     core::PairingApi api;
-    api.show_code = [&pairing] { pairing.show_code(); };
+    api.show_code = [&pairing, &discovery] {
+        discovery.start();  // so that the other device finds this one
+        pairing.show_code();
+    };
     api.enter_code = [&pairing](const core::ConnectTo& address, std::uint32_t code) {
         pairing.enter_code(address, code);
     };
@@ -371,6 +485,9 @@ core::PairingApi pairing_api(Pairing& pairing, PairedStore& store) {
             throw core::JsonRpcError(core::rpc_error::internal_error, error.what());
         }
     };
+    api.connected_device = [&connected] { return connected.sharing_with(); };
+    api.round_trip = [&connected] { return connected.round_trip(); };
+    api.nearby = [&discovery] { return discovery.nearby(); };
     return api;
 }
 
@@ -383,9 +500,12 @@ int run_background_engine(const BackgroundOptions& options) {
     core::EngineInfo info{EDGECROSS_VERSION};
     std::unique_ptr<PairedStore> store;
     std::unique_ptr<Pairing> pairing;
+    ConnectedDevice connected;
+    std::unique_ptr<EngineDiscovery> discovery;
     std::function<void(core::JsonRpcDispatcher&)> more_methods;
     if (!options.api_only) {  // there is no link then
         store = std::make_unique<PairedStore>(options.settings_folder / "paired.json");
+        discovery = std::make_unique<EngineDiscovery>(options.settings_folder, *store, connected);
         pairing = std::make_unique<Pairing>([folder = options.settings_folder] { return pairing_setup(folder); },
                                             *store,
                                             [&status](const PairingState& state) { status.set_pairing(state); });
@@ -395,7 +515,7 @@ int run_background_engine(const BackgroundOptions& options) {
             if (action == core::FixAction::ask_other_device) requests.ask_other_device();
         };
         more_methods = [&](core::JsonRpcDispatcher& dispatcher) {
-            core::register_pairing_methods(dispatcher, pairing_api(*pairing, *store));
+            core::register_pairing_methods(dispatcher, pairing_api(*pairing, *store, connected, *discovery));
         };
     }
     const LocalApi api(options.endpoint, stop, std::move(info), more_methods);
@@ -404,7 +524,7 @@ int run_background_engine(const BackgroundOptions& options) {
     if (options.api_only) {
         while (!stop.requested()) std::this_thread::sleep_for(50ms);
     } else {
-        run_link_and_tray(options.settings_folder, *store, stop, status, requests);
+        run_link_and_tray(options.settings_folder, *store, stop, status, requests, connected);
         pairing->cancel();
     }
     print_line("EdgeCross engine stopped");

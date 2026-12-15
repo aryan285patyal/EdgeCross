@@ -18,6 +18,7 @@ void Controller::run_once(std::chrono::milliseconds wait) {
     for (auto event = inbox_.queue_.wait_pop(wait); event; event = inbox_.queue_.pop()) handle(*event);
     sender_.flush();
     link_.close_if_events_were_lost(inbox_.queue_.dropped());
+    link_.ping_if_due(std::chrono::steady_clock::now());
 }
 
 void Controller::stop(CloseReason reason) {

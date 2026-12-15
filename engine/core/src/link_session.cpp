@@ -65,10 +65,20 @@ std::optional<LinkError> LinkSession::on_stream_bytes(std::string_view bytes) {
     return std::nullopt;
 }
 
-void LinkSession::on_datagram(std::string_view bytes) {
-    if (state_ != State::ready) return;
+std::optional<std::uint64_t> LinkSession::on_datagram(std::string_view bytes) {
+    if (state_ != State::ready) return std::nullopt;
     v1::DatagramMessage message;
-    if (message.ParseFromString(bytes)) handler_.on_message(message);
+    if (!message.ParseFromString(bytes)) return std::nullopt;
+    if (message.has_ping()) {
+        v1::DatagramMessage pong;
+        pong.mutable_pong()->set_sent_us(message.ping().sent_us());
+        transport_.send_datagram(pong.SerializeAsString());
+    } else if (message.has_pong()) {
+        return message.pong().sent_us();
+    } else {
+        handler_.on_message(message);
+    }
+    return std::nullopt;
 }
 
 std::optional<LinkError> LinkSession::on_hello(const v1::StreamMessage& message) {

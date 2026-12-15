@@ -205,6 +205,8 @@ settings folder: the background engine reads only settings from there.
     lost one, and late ones are ignored.
   - Clicks and scrolls repeat the position or totals, so they happen in the
     right place even if the motion before them was lost.
+  - `Ping` and `Pong` datagrams measure the round trip once a second
+    ([discovery.md](discovery.md#latency)).
 - **Layout.** All monitors are on one canvas measured in **millimetres**, so a
   cursor keeps its physical height when it crosses, whatever the resolutions and
   scaling. Each PC reports its own monitors when the PCs connect. A size that

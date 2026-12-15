@@ -59,7 +59,9 @@ void run_controller(const core::LinkConfig& config, const core::ConnectTo& peer,
         if (host.take_ask_other_device()) controller.ask_peer_to_try_again();
         if (const auto locked = host.take_lock_request()) controller.set_locked(*locked);
         controller.run_once(50ms);
+        host.round_trip(controller.round_trip());
     }
+    host.round_trip(std::nullopt);
     controller.stop(host.stop_reason());
 }
 

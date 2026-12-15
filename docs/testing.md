@@ -24,7 +24,10 @@ python tools/background_engine_test.py
 
 This one checks the engine as it runs after the login: in the background, only
 once, and independent of the settings app
-([background-engine.md](background-engine.md)).
+([background-engine.md](background-engine.md)). On Ubuntu it also starts two engines that
+must find each other on the network and see each other leave
+([discovery.md](discovery.md)); that needs multicast, which most networks and
+containers allow.
 
 `ENGINE_BIN` names the engine to test, if it is not this checkout's build.
 

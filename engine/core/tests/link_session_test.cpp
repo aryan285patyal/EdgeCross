@@ -172,3 +172,35 @@ TEST(DescribePeerClose, KnowsEveryReasonAndSurvivesUnknownOnes) {
               std::string::npos);
     EXPECT_NE(describe_peer_close(12345).find("12345"), std::string::npos);
 }
+
+TEST_F(LinkSessionTest, APingIsAnsweredWithAPongThatCarriesItsNumber) {
+    ASSERT_EQ(session.on_stream_bytes(hello_frame()), std::nullopt);
+    v1::DatagramMessage ping;
+    ping.mutable_ping()->set_sent_us(1234);
+
+    EXPECT_EQ(session.on_datagram(ping.SerializeAsString()), std::nullopt);
+
+    ASSERT_EQ(transport.datagrams.size(), 1u);
+    v1::DatagramMessage answer;
+    ASSERT_TRUE(answer.ParseFromString(transport.datagrams[0]));
+    ASSERT_TRUE(answer.has_pong());
+    EXPECT_EQ(answer.pong().sent_us(), 1234u);
+    EXPECT_TRUE(handler.datagrams.empty());
+}
+
+TEST_F(LinkSessionTest, APongIsReturnedInsteadOfPassedOn) {
+    ASSERT_EQ(session.on_stream_bytes(hello_frame()), std::nullopt);
+    v1::DatagramMessage pong;
+    pong.mutable_pong()->set_sent_us(99);
+
+    EXPECT_EQ(session.on_datagram(pong.SerializeAsString()), 99u);
+    EXPECT_TRUE(handler.datagrams.empty());
+    EXPECT_TRUE(transport.datagrams.empty());
+}
+
+TEST_F(LinkSessionTest, APingBeforeHelloIsNotAnswered) {
+    v1::DatagramMessage ping;
+    ping.mutable_ping()->set_sent_us(1);
+    EXPECT_EQ(session.on_datagram(ping.SerializeAsString()), std::nullopt);
+    EXPECT_TRUE(transport.datagrams.empty());
+}

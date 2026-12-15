@@ -83,8 +83,9 @@ public:
     // closed with that reason and nothing more is handled.
     std::optional<LinkError> on_stream_bytes(std::string_view bytes);
     // Datagrams before the handshake and unreadable ones are ignored: they
-    // can overtake the stream, and losing one is normal.
-    void on_datagram(std::string_view bytes);
+    // can overtake the stream, and losing one is normal. Answers a Ping by
+    // itself, and returns the number in a Pong instead of passing it on.
+    std::optional<std::uint64_t> on_datagram(std::string_view bytes);
 
     [[nodiscard]] bool ready() const noexcept { return state_ == State::ready; }
 

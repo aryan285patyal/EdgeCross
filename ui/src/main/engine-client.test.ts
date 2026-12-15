@@ -216,6 +216,15 @@ describe('EngineClient and problems', () => {
 
 describe('EngineClient and pairing', () => {
   const devices = [{ id: 'a1b2', name: 'Ubuntu', address: '10.0.0.2:24850' }]
+  const nearby = {
+    id: 'c3d4',
+    name: 'Laptop',
+    ip: '10.0.0.3',
+    address: '10.0.0.3:24850',
+    paired: false,
+    compatible: true,
+    appVersion: '1'
+  }
 
   function pairingEngine(requests: { method: string; params?: unknown }[], pairing: object) {
     return (request: { id: unknown; method: string; params?: unknown }) => {
@@ -225,6 +234,8 @@ describe('EngineClient and pairing', () => {
           return { jsonrpc: '2.0', id: request.id, result: { version: '1', setUp: true, pairing } }
         case 'devices.list':
           return { jsonrpc: '2.0', id: request.id, result: { devices } }
+        case 'devices.nearby':
+          return { jsonrpc: '2.0', id: request.id, result: { devices: [nearby], error: null } }
         case 'pairing.enterCode':
           return { jsonrpc: '2.0', id: request.id, error: { code: -32602, message: 'The code has 6 digits.' } }
         default:
@@ -245,6 +256,18 @@ describe('EngineClient and pairing', () => {
       pairing: { state: 'showing', code: '123 456' },
       devices
     })
+  })
+
+  it('asks for the computers on the network only when asked', async () => {
+    const endpoint = uniqueEndpoint()
+    const requests: { method: string; params?: unknown }[] = []
+    await startFakeEngine(endpoint, pairingEngine(requests, { state: 'idle' }))
+    const client = makeClient(endpoint)
+    client.start()
+    await waitForState(client, 'connected')
+    // Asking starts discovery, which makes Windows ask about the firewall.
+    expect(requests.map((request) => request.method)).not.toContain('devices.nearby')
+    expect(await client.nearbyDevices()).toEqual({ devices: [nearby] })
   })
 
   it('asks the engine to pair and to remove a device', async () => {

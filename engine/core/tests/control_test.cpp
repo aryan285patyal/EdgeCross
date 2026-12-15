@@ -160,6 +160,21 @@ TEST_F(ControlTest, ADeviceThatCannotPlaceItsPointerGetsMovement) {
     EXPECT_TRUE(contains(windows_reports, "movement amounts"));
 }
 
+TEST_F(ControlTest, BothDevicesMeasureTheRoundTripWhileConnected) {
+    EXPECT_EQ(controller.round_trip(), std::nullopt);
+    connect();
+    run();
+
+    ASSERT_TRUE(controller.round_trip().has_value());
+    ASSERT_TRUE(controlled.round_trip().has_value());
+    EXPECT_LT(*controller.round_trip(), 1s);
+
+    windows_link.cut();
+    run();
+    EXPECT_EQ(controller.round_trip(), std::nullopt);
+    EXPECT_EQ(controlled.round_trip(), std::nullopt);
+}
+
 TEST_F(ControlTest, BothDevicesMonitorsAreReported) {
     connect();
     EXPECT_TRUE(contains(windows_reports, "Monitors of Windows: DISPLAY1 (300 x 200 mm)."));

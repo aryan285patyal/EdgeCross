@@ -33,4 +33,11 @@ void add_paired_device(std::vector<PairedDevice>& devices, PairedDevice device);
 // Removes the device with this id. Returns it, if there was one.
 std::optional<PairedDevice> remove_paired_device(std::vector<PairedDevice>& devices, std::string_view id);
 
+// Where to reach a paired device from now on, now that discovery heard it at
+// `heard_ip` with `heard_port`, or nothing if its address stays. Only an IPv4
+// address in a local network (10/8, 172.16/12, 192.168/16, 169.254/16) moves
+// along: a name, or another address such as Tailscale's, was typed on purpose.
+[[nodiscard]] std::optional<ConnectTo> followed_address(const ConnectTo& stored, const std::string& heard_ip,
+                                                        std::uint16_t heard_port);
+
 }  // namespace edgecross::core

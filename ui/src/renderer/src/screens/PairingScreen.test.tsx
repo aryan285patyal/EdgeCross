@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import type { EngineAnswer, EngineSnapshot, PairingInfo } from '@shared/engine-status'
+import type { EngineAnswer, EngineSnapshot, NearbyAnswer, PairingInfo } from '@shared/engine-status'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { PairingScreen } from './PairingScreen'
 
@@ -11,8 +11,9 @@ function snapshot(pairing?: PairingInfo): EngineSnapshot {
   return { endpoint, status: { state: 'connected', version: '1.2.3', setUp: false, pairing, devices: [] } }
 }
 
-function fakeApi(answer: EngineAnswer = {}) {
+function fakeApi(answer: EngineAnswer = {}, nearby: NearbyAnswer = { devices: [] }) {
   return {
+    nearbyDevices: vi.fn(async () => nearby),
     showPairingCode: vi.fn(async () => answer),
     enterPairingCode: vi.fn(async (_address: string, _code: string) => answer),
     cancelPairing: vi.fn(async () => answer),
@@ -22,10 +23,10 @@ function fakeApi(answer: EngineAnswer = {}) {
 
 let api: ReturnType<typeof fakeApi>
 
-async function open(shown: EngineSnapshot, answer?: EngineAnswer) {
-  api = fakeApi(answer)
+async function open(shown: EngineSnapshot, answer?: EngineAnswer, nearby?: NearbyAnswer, address?: string) {
+  api = fakeApi(answer, nearby)
   window.edgecross = api as never
-  await act(async () => render(<PairingScreen snapshot={shown} />))
+  await act(async () => render(<PairingScreen snapshot={shown} address={address} />))
 }
 
 afterEach(cleanup)
@@ -86,5 +87,27 @@ describe('pairing screen', () => {
     expect(screen.getByText(/cannot pair computers/)).toBeTruthy()
     await open({ endpoint, status: { state: 'not-running', reason: 'gone' } })
     expect(screen.getByText(/needs the engine/)).toBeTruthy()
+  })
+
+  it('starts with the address of a computer picked on the Devices screen', async () => {
+    await open(snapshot({ state: 'idle' }), {}, undefined, '192.168.1.30:24850')
+    const field = screen.getByLabelText(/Address of the other computer/) as HTMLInputElement
+    expect(field.value).toBe('192.168.1.30:24850')
+  })
+
+  it('fills in the address of a computer found on the network', async () => {
+    const found = { ip: '192.168.1.30', compatible: true, appVersion: '0.3.0' }
+    await open(snapshot({ state: 'idle' }), {}, {
+      devices: [
+        { ...found, id: 'u1', name: 'Ubuntu', address: '192.168.1.30:24850', paired: false },
+        { ...found, id: 'p1', name: 'Paired PC', address: '192.168.1.31:24850', paired: true }
+      ]
+    })
+    const picks = await screen.findByRole('group', { name: 'Found on this network' })
+    expect(picks.textContent).not.toContain('Paired PC')
+    await userEvent.click(screen.getByRole('button', { name: 'Ubuntu' }))
+    await userEvent.type(screen.getByLabelText(/Code/), '123456')
+    await userEvent.click(screen.getByRole('button', { name: 'Pair' }))
+    expect(api.enterPairingCode).toHaveBeenCalledWith('192.168.1.30:24850', '123456')
   })
 })

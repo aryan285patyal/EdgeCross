@@ -54,6 +54,18 @@ std::optional<core::PairedDevice> PairedStore::remove(const std::string& id) {
     return removed;
 }
 
+bool PairedStore::set_address(const std::string& id, const core::ConnectTo& address) {
+    const std::lock_guard lock(mutex_);
+    for (core::PairedDevice& device : devices_) {
+        if (core::device_id(device.certificate) != id || device.address == address) continue;
+        device.address = address;
+        ++generation_;
+        save();
+        return true;
+    }
+    return false;
+}
+
 std::uint64_t PairedStore::generation() const {
     const std::lock_guard lock(mutex_);
     return generation_;

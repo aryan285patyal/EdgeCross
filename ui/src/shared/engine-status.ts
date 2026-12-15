@@ -38,6 +38,30 @@ export interface PairedDevice {
   name: string
   /** Where this device connects to it, if it does. */
   address?: string
+  /** Whether the link shares with it now. Missing from older engines. */
+  connected?: boolean
+  /** The round trip to it in milliseconds, while connected; null if unknown. */
+  latencyMs?: number | null
+}
+
+/** A computer that discovery found on the network; docs/discovery.md. */
+export interface NearbyDevice {
+  id: string
+  name: string
+  /** The IP address it announced itself from. */
+  ip: string
+  /** "ip:port" for pairing, if it accepts pairing. */
+  address?: string
+  paired: boolean
+  /** Whether its version can share with this one. */
+  compatible: boolean
+  appVersion: string
+}
+
+export interface NearbyAnswer {
+  devices: NearbyDevice[]
+  /** Why no devices can be found, for the user. */
+  error?: string
 }
 
 /** The answer to a request from the page: `error` says why the engine refused. */
@@ -123,6 +147,31 @@ export function parseDevices(value: unknown): PairedDevice[] {
     if (!isRecord(entry) || typeof entry.id !== 'string' || typeof entry.name !== 'string') return []
     const device: PairedDevice = { id: entry.id, name: entry.name }
     if (typeof entry.address === 'string') device.address = entry.address
+    if (typeof entry.connected === 'boolean') device.connected = entry.connected
+    if (typeof entry.latencyMs === 'number' || entry.latencyMs === null) device.latencyMs = entry.latencyMs
     return [device]
   })
+}
+
+/** The devices in a devices.nearby result; entries that make no sense are left out. */
+export function parseNearby(value: unknown): NearbyAnswer {
+  if (!isRecord(value) || !Array.isArray(value.devices)) return { devices: [], error: 'The engine gave no list.' }
+  const devices = value.devices.flatMap((entry: unknown): NearbyDevice[] => {
+    if (!isRecord(entry)) return []
+    const { id, name, ip, address, paired, compatible, appVersion } = entry
+    if (typeof id !== 'string' || typeof name !== 'string' || typeof ip !== 'string') return []
+    const device: NearbyDevice = {
+      id,
+      name,
+      ip,
+      paired: paired === true,
+      compatible: compatible !== false,
+      appVersion: typeof appVersion === 'string' ? appVersion : ''
+    }
+    if (typeof address === 'string') device.address = address
+    return [device]
+  })
+  const answer: NearbyAnswer = { devices }
+  if (typeof value.error === 'string') answer.error = value.error
+  return answer
 }

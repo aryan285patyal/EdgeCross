@@ -21,7 +21,9 @@ public:
     // Both save the file. Throw std::runtime_error if that fails.
     void add(core::PairedDevice device);
     std::optional<core::PairedDevice> remove(const std::string& id);
-    // Changes with every add() and remove().
+    // Returns false if no paired device has this id, or it already had this address.
+    bool set_address(const std::string& id, const core::ConnectTo& address);
+    // Changes with every add(), remove() and set_address() that changed something.
     [[nodiscard]] std::uint64_t generation() const;
 
 private:

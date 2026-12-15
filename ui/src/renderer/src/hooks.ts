@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import type { EngineSnapshot } from '@shared/engine-status'
+import type { EngineSnapshot, NearbyAnswer } from '@shared/engine-status'
 import type { ThemeChoice } from '@shared/theme'
 
 /** A value of the main process: null until it has arrived, then always the newest. */
@@ -56,4 +56,27 @@ export function useTheme(): Theme | null {
     )
   }
   return { choice, notSaved, choose }
+}
+
+const NEARBY_POLL_MS = 2000
+
+/** The computers found on the network, asked for every 2 seconds while `active`; null until the first answer. */
+export function useNearbyDevices(active: boolean): NearbyAnswer | null {
+  const [answer, setAnswer] = useState<NearbyAnswer | null>(null)
+  useEffect(() => {
+    if (!active) return
+    let current = true
+    const ask = (): void => {
+      void window.edgecross.nearbyDevices().then((next) => {
+        if (current) setAnswer(next)
+      })
+    }
+    ask()
+    const timer = setInterval(ask, NEARBY_POLL_MS)
+    return () => {
+      current = false
+      clearInterval(timer)
+    }
+  }, [active])
+  return answer
 }

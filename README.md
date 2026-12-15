@@ -107,9 +107,8 @@ npm run build && ENGINE_BIN=<path to edgecross-engine> npm run test:smoke
   in) can be controlled.
 - The monitor layout is written by hand in a file that is read when EdgeCross
   starts. See [docs/link.md](docs/link.md#limits-for-now).
-- PCs do not find each other yet: pairing needs the other PC's address, and the
-  Windows PC must be paired again when Ubuntu's address changes
-  ([docs/pairing.md](docs/pairing.md)).
+- PCs find each other only on the same network; over Tailscale or another
+  subnet, pair by address ([docs/discovery.md](docs/discovery.md)).
 - Ctrl+Alt+Del, the lock screen, UAC prompts and apps running as administrator
   stay on Windows. See [docs/windows-capture.md](docs/windows-capture.md#known-limitations).
 
