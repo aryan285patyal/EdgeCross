@@ -29,6 +29,7 @@ public:
     void disallow_remote_mode() override { switch_.disallow(); }
     void leave_remote_mode() override { switch_.leave_remote_mode(); }
     void set_locked(bool locked) override { switch_.set_locked(locked); }
+    void set_options(const SwitchOptions& options) override { switch_.set_options(options); }
 
     void press_hotkey() {
         for (bool pressed : {true, false}) {
@@ -278,6 +279,14 @@ TEST_F(HotPlugTest, MonitorsThatCannotBeReadAreNoChange) {
     run();
     EXPECT_TRUE(windows_notices.empty());
     EXPECT_TRUE(ubuntu_notices.empty());
+}
+
+TEST_F(ControlTest, EachOtherDeviceHasItsOwnSpeed) {
+    controller.set_switching({}, {{"Ubuntu", 2}, {"Laptop", 0.5}});
+    connect();
+    EXPECT_EQ(capture.switch_.options().remote_speed, 2);
+    controller.set_switching({}, {{"Laptop", 0.5}});
+    EXPECT_EQ(capture.switch_.options().remote_speed, 1);
 }
 
 TEST_F(ControlTest, ADeviceThatCannotPlaceItsPointerGetsMovement) {

@@ -30,6 +30,7 @@ public:
     void disallow_remote_mode() override;
     void leave_remote_mode() override;
     void set_locked(bool locked) override;
+    void set_options(const core::SwitchOptions& options) override;
 
 private:
     core::Verdict decide(const core::InputEvent& event);

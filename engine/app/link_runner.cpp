@@ -43,6 +43,7 @@ void run_controller(const core::LinkConfig& config, const core::ConnectTo& peer,
 
     controller.set_layout_events(host.layout_events);
     controller.set_notice_report(host.notice);
+    controller.set_switching(config.switching, config.speeds);
 
     host.state_changed({});
     host.report("Connecting to " + peer.host + ", UDP port " + std::to_string(peer.port) + ".");
@@ -62,6 +63,7 @@ void run_controller(const core::LinkConfig& config, const core::ConnectTo& peer,
         if (host.take_ask_other_device()) controller.ask_peer_to_try_again();
         if (const auto locked = host.take_lock_request()) controller.set_locked(*locked);
         if (const auto layout = host.take_layout()) controller.share_layout(*layout);
+        if (const auto settings = host.take_settings()) controller.set_switching(settings->switching, settings->speeds);
         controller.run_once(50ms);
         host.round_trip(controller.round_trip());
     }

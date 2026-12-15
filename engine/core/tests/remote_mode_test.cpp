@@ -197,6 +197,17 @@ TEST_F(RemoteModeTest, OtherEventsStayLocalInNormalModeAndAreDroppedInRemoteMode
     EXPECT_EQ(sw.stats().suppressed, 1u);
 }
 
+TEST_F(RemoteModeTest, WithoutALayoutASlowerSpeedKeepsTheRestForLater) {
+    SwitchOptions slower;
+    slower.remote_speed = 0.5;
+    sw.set_options(slower);
+    sw.enter_remote_mode();
+    sw.on_motion({0, 0}, {1, 0});
+    EXPECT_TRUE(listener.events.empty());  // half a pixel so far
+    sw.on_motion({0, 0}, {3, -4});
+    EXPECT_EQ(listener.events, (std::vector<InputEvent>{MotionEvent{2, -2}}));
+}
+
 TEST(CaptureStatsDescription, ShowsCountsOnly) {
     CaptureStats stats;
     stats.mode_switches = 2;

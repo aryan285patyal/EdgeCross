@@ -53,6 +53,9 @@ struct LinkHost {
     };
     // What a monitor plugged in or unplugged did to the layout (issue #13).
     core::NoticeReport notice = [](const core::Notice&) {};
+    // Returns the settings once after the Settings screen changed them
+    // (docs/settings.md); only their switching options and speeds are used.
+    std::function<std::optional<core::LinkConfig>()> take_settings = [] { return std::optional<core::LinkConfig>(); };
 };
 
 // What run_controller() needs from the platform.

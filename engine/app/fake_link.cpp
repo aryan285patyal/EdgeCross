@@ -60,6 +60,7 @@ public:
     void disallow_remote_mode() override { capture_.disallow_remote_mode(); }
     void leave_remote_mode() override { capture_.leave_remote_mode(); }
     void set_locked(bool locked) override { capture_.set_locked(locked); }
+    void set_options(const core::SwitchOptions& options) override { capture_.set_options(options); }
 
 private:
     platform::FakeCapture capture_;

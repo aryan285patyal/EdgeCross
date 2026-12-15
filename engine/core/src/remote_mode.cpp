@@ -1,5 +1,6 @@
 #include "edgecross/core/remote_mode.hpp"
 
+#include <cmath>
 #include <utility>
 
 namespace edgecross::core {
@@ -85,9 +86,9 @@ Verdict RemoteModeSwitch::on_key(HidUsage usage, bool pressed) {
     if (usage >= key_count) return on_other();
     keys_down_[usage] = pressed;
 
-    if (usage == hid::scroll_lock) {
-        if (pressed && !scroll_lock_down_) set_locked(!locked_);
-        scroll_lock_down_ = pressed;
+    if (usage == options_.lock_key) {
+        if (pressed && !lock_key_down_) set_locked(!locked_);
+        lock_key_down_ = pressed;
         return count(Verdict::pass);
     }
     if (usage == hotkey_down_) {  // auto-repeat or release of a hotkey
@@ -148,8 +149,16 @@ Verdict RemoteModeSwitch::on_motion(Point from, Point to) {
 
 void RemoteModeSwitch::move_remote_pointer(Point from, Point to) {
     if (from == to) return;
+    to = {from.x + (to.x - from.x) * options_.remote_speed, from.y + (to.y - from.y) * options_.remote_speed};
     if (!layout_) {
-        forward(MotionEvent{static_cast<int>(to.x - from.x), static_cast<int>(to.y - from.y)}, forwarded_motions_);
+        // Whole pixels only; the rest counts towards the next movement.
+        rest_x_ += to.x - from.x;
+        rest_y_ += to.y - from.y;
+        const double dx = std::trunc(rest_x_);
+        const double dy = std::trunc(rest_y_);
+        rest_x_ -= dx;
+        rest_y_ -= dy;
+        if (dx != 0 || dy != 0) forward(MotionEvent{static_cast<int>(dx), static_cast<int>(dy)}, forwarded_motions_);
         return;
     }
     const CanvasPosition end = moved(*remote_pointer_, from, to);
@@ -196,6 +205,11 @@ void RemoteModeSwitch::allow(std::shared_ptr<const Layout> layout) {
         const Point pixel = layout_->pixel_at(*remote_pointer_);
         forward(PositionEvent{pixel.x, pixel.y}, forwarded_motions_);
     }
+}
+
+void RemoteModeSwitch::set_options(SwitchOptions options) {
+    if (options.lock_key != options_.lock_key) lock_key_down_ = false;
+    options_ = std::move(options);
 }
 
 void RemoteModeSwitch::disallow() {

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <map>
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -49,7 +50,20 @@ struct LinkConfig {
     // Only on the device with the keyboard and mouse:
     std::optional<LayoutConfig> layout;
     SwitchOptions switching;
+    // How fast the pointer moves on each other device, by its name (issue #14).
+    std::map<std::string, double> speeds;
 };
+
+// The lock keys the settings offer, by the names link.json uses.
+inline constexpr std::string_view lock_key_names[] = {"Scroll Lock", "Pause", "none"};
+// Throws std::invalid_argument for another name.
+[[nodiscard]] std::optional<HidUsage> parse_lock_key(std::string_view name);
+[[nodiscard]] std::string_view lock_key_name(std::optional<HidUsage> key);
+
+// The limits of the settings, so the Settings screen offers the same.
+inline constexpr double max_dead_corner = 200;
+inline constexpr double min_speed = 0.25;
+inline constexpr double max_speed = 4;
 
 // Reads the JSON text of a link file, which describes the link without
 // pairing: for tests and development (docs/testing.md). Relative paths are relative to
@@ -58,7 +72,8 @@ struct LinkConfig {
 [[nodiscard]] LinkConfig parse_link_config(std::string_view json, const std::filesystem::path& directory);
 
 // Reads the optional settings file of the background engine, which pairs
-// instead (docs/pairing.md): "device_name", "listen", "layout" and "hotkeys".
+// instead (docs/pairing.md, docs/settings.md): "device_name", "listen",
+// "layout", "hotkeys", "dead_corner", "lock_key" and "speed".
 // Without "listen", the role is ListenOn the default port; the engine decides
 // whether to listen. Throws std::invalid_argument like parse_link_config().
 [[nodiscard]] LinkConfig parse_link_settings(std::string_view json, const std::string& default_device_name);

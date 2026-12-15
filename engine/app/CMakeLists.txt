@@ -15,6 +15,7 @@ add_executable(edgecross_engine
   pairing_runner.cpp
   discovery_runner.cpp
   layout_store.cpp
+  settings_file.cpp
   real_link.cpp
   settings_app.cpp
   stop_request.cpp)

@@ -79,6 +79,11 @@ void FakeCapture::set_locked(bool locked) {
     switch_.set_locked(locked);
 }
 
+void FakeCapture::set_options(const core::SwitchOptions& options) {
+    const std::lock_guard lock(mutex_);
+    switch_.set_options(options);
+}
+
 void FakeCapture::on_lock_changed(bool locked) { listener_.on_lock_changed(locked); }
 
 void FakeCapture::on_enter_remote_mode(std::optional<core::Point> at) {
