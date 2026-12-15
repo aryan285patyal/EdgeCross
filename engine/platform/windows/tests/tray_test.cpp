@@ -5,6 +5,7 @@
 #include <shellapi.h>
 
 #include <atomic>
+#include <optional>
 
 using namespace edgecross;
 
@@ -29,7 +30,8 @@ TEST(WindowsTray, EndsCleanlyAndCanStartAgain) {
     for (int i = 0; i < 2; ++i) {
         const auto tray = platform::make_tray([](core::TrayAction) {}, [] {});
         for (const bool locked : {false, true}) {
-            tray->show(core::tray_view({true, {core::LinkState::Phase::connected, "Ubuntu", locked}, "", ""}));
+            const core::LinkState link{core::LinkState::Phase::connected, "Ubuntu", locked};
+            tray->show(core::tray_view({true, link, std::nullopt, ""}));
         }
     }
     EXPECT_EQ(tray_window(), nullptr);
