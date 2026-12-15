@@ -139,3 +139,5 @@ The summary shows the slowest hook call in microseconds.
   ```
 
   They skip themselves when another app confines the cursor.
+- The shared clipboard's tests that use the real clipboard (`windows_clipboard_test.cpp`) replace what you copied,
+  so they run only when `EDGECROSS_CLIPBOARD_TESTS` is `1`; they put copied text back, but not images.
