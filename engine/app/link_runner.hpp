@@ -40,7 +40,8 @@ struct LinkHost {
 struct ControllerPlatform {
     std::function<std::unique_ptr<core::RemoteModeControl>(core::CaptureListener&)> start_capture;
     core::MonitorSource monitors;
-    // Whether the capture cannot see the input right now. May be empty.
+    // Whether the capture cannot see input that should go to the other device
+    // right now. May be empty.
     std::function<bool()> capture_blocked = {};
 };
 

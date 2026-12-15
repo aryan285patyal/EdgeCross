@@ -78,6 +78,11 @@ installer). The cursor then cannot cross to Ubuntu. Click another window, or
 close the app; the problem goes away by itself. A Windows system service will
 fix this later (D9).
 
+Working in such an app is no problem, and shows none. EdgeCross only says so
+when the input did not reach it while you were controlling Ubuntu or pushing
+the cursor against the edge that leads there. It checks four times per second
+and needs two checks in a row, so it takes up to a second.
+
 ### EdgeCross cannot share the keyboard and mouse
 
 Something on this PC is not set up, for example the link file

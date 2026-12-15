@@ -257,6 +257,18 @@ TEST(EdgeSwitch, AMonitorOfTheOtherMachineCanStandBetweenTwoLocalOnes) {
     EXPECT_GE(listener.left_at->x, 1000);  // on DISPLAY2
 }
 
+TEST_F(EdgeSwitchTest, KnowsWhereThePointerCouldCross) {
+    EXPECT_TRUE(sw.could_cross_at({2999, 1000}));
+    EXPECT_FALSE(sw.could_cross_at({1500, 1000}));
+    EXPECT_FALSE(sw.could_cross_at({0, 1000}));
+    EXPECT_FALSE(sw.could_cross_at({2999, 10}));  // a dead corner
+    sw.set_locked(true);
+    EXPECT_FALSE(sw.could_cross_at({2999, 1000}));
+    sw.set_locked(false);
+    push_right();
+    EXPECT_FALSE(sw.could_cross_at({2999, 1000}));  // it already did
+}
+
 TEST(JumpHotkeys, GoToOneMachineOnly) {
     RecordingListener listener;
     SwitchOptions options;

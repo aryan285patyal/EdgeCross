@@ -52,6 +52,9 @@ public:
     void set_locked(bool locked) override;
 
     [[nodiscard]] bool remote() const noexcept;
+    // Whether an app running as administrator hides the input while the user
+    // wants to control the other machine: in remote mode, or at its edge.
+    [[nodiscard]] bool input_blocked() const noexcept;
     [[nodiscard]] core::CaptureStats stats() const;
     [[nodiscard]] HookTiming timing() const;
 

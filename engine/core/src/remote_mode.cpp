@@ -146,6 +146,19 @@ Verdict RemoteModeSwitch::on_motion(Point from, Point to) {
     return count(Verdict::suppress);
 }
 
+bool RemoteModeSwitch::could_cross_at(Point pixel) const {
+    if (remote_ || !layout_ || !allowed_) return false;
+    const auto start = layout_->locate(this_device, pixel);
+    if (!start) return false;
+    const Size scale = layout_->millimetres_per_pixel(start->monitor);
+    const Point right{2 * scale.width, 0};  // two pixels: past the edge even from the last one
+    const Point down{0, 2 * scale.height};
+    for (const Point push : {right, Point{-right.x, 0}, down, Point{0, -down.y}}) {
+        if (layout_->device_of(layout_->move(*start, push, crossing_rules())) != this_device) return true;
+    }
+    return false;
+}
+
 void RemoteModeSwitch::move_remote_pointer(Point from, Point to) {
     if (from == to) return;
     if (!layout_) {

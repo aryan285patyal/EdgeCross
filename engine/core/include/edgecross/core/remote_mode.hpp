@@ -113,6 +113,10 @@ public:
     void leave_remote_mode();
     [[nodiscard]] bool remote() const noexcept { return remote_; }
 
+    // Whether a push in some direction would take the pointer from this pixel
+    // to the remote machine.
+    [[nodiscard]] bool could_cross_at(Point pixel) const;
+
     // Whether the pointer is locked to the current machine. Call it with the
     // state of Scroll Lock at the start; key presses keep it up to date.
     void set_locked(bool locked);
