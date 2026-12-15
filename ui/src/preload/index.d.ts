@@ -23,6 +23,9 @@ export interface EdgeCrossApi {
   getLayout(): Promise<LayoutAnswer>
   setLayout(placements: Placement[]): Promise<EngineAnswer>
   getSettings(): Promise<SettingsAnswer>
+  /** Whether the first-run setup was finished. */
+  isSetupDone(): Promise<boolean>
+  setSetupDone(done: boolean): Promise<void>
   exportDiagnostics(): Promise<DiagnosticsAnswer>
   setSettings(changes: SettingsChanges): Promise<EngineAnswer>
   nearbyDevices(): Promise<NearbyAnswer>

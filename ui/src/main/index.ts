@@ -16,6 +16,7 @@ import { diagnosticsFile, diagnosticsFileName, type DiagnosticsAnswer } from '..
 import { deskColor, isThemeChoice } from '../shared/theme'
 import { EngineClient, EngineError } from './engine-client'
 import { defaultEndpoint } from './endpoint'
+import { loadSetupDone, saveSetupDone } from './setup-store'
 import { loadTheme, saveTheme } from './theme-store'
 
 const endpoint = defaultEndpoint()
@@ -256,8 +257,16 @@ function handleTheme(): void {
   })
 }
 
+/** Whether the first-run setup was finished (docs/first-run.md). */
+function handleSetup(): void {
+  const file = join(app.getPath('userData'), 'setup.json')
+  ipcMain.handle('setup:get', () => loadSetupDone(file))
+  ipcMain.handle('setup:set', (_event, done: unknown) => saveSetupDone(file, done === true))
+}
+
 function start(): void {
   handleTheme()
+  handleSetup()
   handleWindowControls()
   handlePairing()
   ipcMain.handle('engine:get-snapshot', () => snapshot())

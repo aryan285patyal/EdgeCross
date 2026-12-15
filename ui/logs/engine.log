@@ -10,3 +10,6 @@
 2026-12-15T02:23:45.223Z info EdgeCross engine stopped
 2026-12-15T02:23:45.234Z info EdgeCross engine 0.0.1 listening on /tmp/edgecross-it-sVlmFR/engine.sock
 2026-12-15T02:23:45.285Z info EdgeCross engine stopped
+2026-12-15T02:29:44.778Z info EdgeCross engine 0.0.1 listening on /tmp/edgecross-smoke-wnCiTQ/engine.sock
+2026-12-15T02:30:05.451Z info EdgeCross engine 0.0.1 listening on /tmp/edgecross-smoke-dyEKrK/engine.sock
+2026-12-15T02:30:09.962Z info EdgeCross engine stopped
