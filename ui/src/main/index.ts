@@ -1,7 +1,8 @@
 // Electron main process: owns the engine connection and the window.
+import { writeFile } from 'node:fs/promises'
 import { hostname, networkInterfaces } from 'node:os'
 import { join } from 'node:path'
-import { app, BrowserWindow, ipcMain, nativeTheme, shell, type WebContents } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, nativeTheme, shell, type WebContents } from 'electron'
 import {
   trustedLinkPrefix,
   type EngineSnapshot,
@@ -11,6 +12,7 @@ import {
   type SettingsAnswer,
   type SettingsChanges
 } from '../shared/engine-status'
+import { diagnosticsFile, diagnosticsFileName, type DiagnosticsAnswer } from '../shared/diagnostics'
 import { deskColor, isThemeChoice } from '../shared/theme'
 import { EngineClient, EngineError } from './engine-client'
 import { defaultEndpoint } from './endpoint'
@@ -141,6 +143,36 @@ function thisDevice(): { name: string; addresses: string[] } {
   return { name: hostname(), addresses }
 }
 
+/** Asks where to save the diagnostics, then writes them there. Nothing is sent anywhere. */
+async function exportDiagnostics(page: WebContents): Promise<DiagnosticsAnswer> {
+  let bundle: Record<string, unknown>
+  try {
+    bundle = await engine.exportDiagnostics()
+  } catch (error) {
+    if (error instanceof EngineError) return { error: `The engine could not gather them: ${error.message}` }
+    return { error: 'The engine did not answer. Check that it runs, then try again.' }
+  }
+  const options = {
+    title: 'Export diagnostics',
+    defaultPath: join(app.getPath('documents'), diagnosticsFileName(new Date())),
+    filters: [{ name: 'Diagnostics', extensions: ['json'] }]
+  }
+  const window = BrowserWindow.fromWebContents(page)
+  const choice = window ? await dialog.showSaveDialog(window, options) : await dialog.showSaveDialog(options)
+  if (choice.canceled || !choice.filePath) return { canceled: true }
+  const versions = {
+    version: app.getVersion(),
+    electron: process.versions.electron ?? '',
+    chrome: process.versions.chrome ?? ''
+  }
+  try {
+    await writeFile(choice.filePath, diagnosticsFile(bundle, versions), 'utf8')
+  } catch {
+    return { error: `Cannot write ${choice.filePath}. Choose another folder.` }
+  }
+  return { path: choice.filePath }
+}
+
 /** Pairing requests from the page. A refusal comes back as `{ error }` with the engine's sentence. */
 function handlePairing(): void {
   const answer = async (work: () => Promise<void>): Promise<{ error?: string }> => {
@@ -186,6 +218,7 @@ function handlePairing(): void {
     const asked = typeof changes === 'object' && changes !== null ? (changes as SettingsChanges) : {}
     return answer(() => engine.setSettings(asked))
   })
+  ipcMain.handle('diagnostics:export', (event) => exportDiagnostics(event.sender))
   ipcMain.handle('devices:nearby', async (): Promise<NearbyAnswer> => {
     try {
       return await engine.nearbyDevices()

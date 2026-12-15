@@ -6,6 +6,7 @@
 #include <utility>
 
 #include "edgecross/core/controller.hpp"
+#include "edgecross/core/log.hpp"
 #include "edgecross/net/quic_link.hpp"
 #include "edgecross/version.hpp"
 
@@ -20,7 +21,10 @@ constexpr auto capture_check_interval = 500ms;
 
 }  // namespace
 
-void print_line(const std::string& text) { std::cout << text + "\n" << std::flush; }
+void print_line(const std::string& text) {
+    std::cout << text + "\n" << std::flush;
+    core::log_info(text);
+}
 
 core::StatusReport status_printer() {
     return [last = std::string()](const std::string& text) mutable {

@@ -171,6 +171,18 @@ answers them.
   changes are written to `link.json` and applied at once. A wrong value is
   refused with `-32602` and a sentence for the user, and nothing is saved.
 
+### `diagnostics.export`
+
+Gathers the logs, versions and settings for "Export diagnostics"
+([diagnostics.md](diagnostics.md)), with the computer names, addresses and home
+folder replaced. The UI adds its own versions and saves the result where the
+user chooses.
+
+```json
+→ {"jsonrpc":"2.0","id":13,"method":"diagnostics.export"}
+← {"jsonrpc":"2.0","id":13,"result":{"format":1,"createdAt":1765787445000,"engine":{"version":"0.1.0","system":"Ubuntu 26.04 LTS"},"pairedDevices":1,"anonymised":"…","files":{"link.json":{"device_name":"this PC"}},"logs":{"engine.log":"2026-12-15T09:30:00.123Z info Connected to PC 1.\n"}}}
+```
+
 ### `engine.prove`
 
 Shows that the engine runs as the same user (see

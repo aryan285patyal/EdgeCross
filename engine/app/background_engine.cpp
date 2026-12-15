@@ -7,6 +7,7 @@
 #include <stdexcept>
 #include <vector>
 #include <chrono>
+#include <cstdlib>
 #include <exception>
 #include <functional>
 #include <future>
@@ -20,7 +21,9 @@
 
 #include <nlohmann/json.hpp>
 
+#include "edgecross/core/diagnostics.hpp"
 #include "edgecross/core/layout_api.hpp"
+#include "edgecross/core/log.hpp"
 #include "edgecross/core/pairing_api.hpp"
 #include "edgecross/core/settings_api.hpp"
 #include "edgecross/core/tray.hpp"
@@ -68,7 +71,9 @@ class ShownStatus {
 public:
     void update(const std::function<void(core::EngineStatus&)>& change) {
         const std::lock_guard lock(mutex_);
+        const core::LinkState before = status_.link;
         change(status_);
+        for (const core::LogEntry& entry : core::link_changes(before, status_.link)) core::log(entry.level, entry.text);
         show();
     }
     void show_on(core::Tray* tray) {
@@ -94,6 +99,13 @@ public:
     }
     void set_pairing(const PairingState& state) {
         const std::lock_guard lock(mutex_);
+        // Never the code: it is a secret while it is shown.
+        if (state.phase == PairingState::Phase::paired && pairing_.phase != PairingState::Phase::paired) {
+            core::log_info("Paired with " + state.device + ".");
+        }
+        if (state.phase == PairingState::Phase::failed && state.message != pairing_.message) {
+            core::log_warning("Pairing failed: " + state.message);
+        }
         pairing_ = state;
     }
 
@@ -619,6 +631,81 @@ core::SettingsApi settings_api(const fs::path& folder, PairedStore& store, Setti
     return api;
 }
 
+// The user's folder, to leave it out of the diagnostics.
+std::string home_folder() {
+#ifdef _WIN32
+    char* value = nullptr;
+    std::size_t size = 0;
+    if (_dupenv_s(&value, &size, "USERPROFILE") != 0 || value == nullptr) return {};
+    std::string home(value);
+    std::free(value);
+    return home;
+#else
+    const char* value = std::getenv("HOME");
+    return value != nullptr ? value : "";
+#endif
+}
+
+// Such as "Ubuntu 26.04 LTS".
+std::string system_name() {
+#ifdef _WIN32
+    return "Windows";
+#else
+    std::ifstream release("/etc/os-release");
+    std::string line;
+    while (std::getline(release, line)) {
+        if (!line.starts_with("PRETTY_NAME=")) continue;
+        std::string name = line.substr(12);
+        if (name.size() >= 2 && name.front() == '"' && name.back() == '"') name = name.substr(1, name.size() - 2);
+        return name;
+    }
+    return "Linux";
+#endif
+}
+
+std::string read_text(const fs::path& file) {
+    std::ifstream in(file, std::ios::binary);
+    return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+}
+
+// Sends core::log() to a file while it exists.
+class LogTo {
+public:
+    explicit LogTo(core::RotatingLog& log) {
+        core::set_log_sink([&log](core::LogLevel level, std::string_view text) {
+            log.write(core::format_log_line(std::chrono::system_clock::now(), level, text));
+        });
+    }
+    ~LogTo() { core::set_log_sink({}); }
+    LogTo(const LogTo&) = delete;
+    LogTo& operator=(const LogTo&) = delete;
+};
+
+core::DiagnosticsInput gather_diagnostics(const fs::path& folder, const core::RotatingLog& log, PairedStore* store) {
+    core::DiagnosticsInput input;
+    input.version = EDGECROSS_VERSION;
+    input.system = system_name();
+    input.created_at = std::chrono::duration_cast<std::chrono::milliseconds>(
+                           std::chrono::system_clock::now().time_since_epoch())
+                           .count();
+    input.home = home_folder();
+    input.this_device = platform::device_name();
+    try {
+        input.this_device = load_settings(folder).device_name;
+    } catch (const std::exception&) {
+        // link.json is broken: it is in the diagnostics as it is
+    }
+    if (store != nullptr) {
+        for (const core::PairedDevice& device : store->devices()) input.other_devices.push_back(device.name);
+    }
+    // Not paired.json, which holds the certificates, nor the local API key.
+    for (const char* name : {"link.json", "layout.json"}) {
+        if (fs::exists(folder / name)) input.files.emplace_back(name, read_text(folder / name));
+    }
+    for (const fs::path& file : log.files()) input.logs.emplace_back(file.filename().string(), read_text(file));
+    return input;
+}
+
 }  // namespace
 
 int run_background_engine(const BackgroundOptions& options) {
@@ -632,7 +719,14 @@ int run_background_engine(const BackgroundOptions& options) {
     std::unique_ptr<EngineDiscovery> discovery;
     std::unique_ptr<LayoutStore> layouts;
     std::unique_ptr<SettingsFile> settings;
-    std::function<void(core::JsonRpcDispatcher&)> more_methods;
+    // Kept as long as the engine runs (docs/diagnostics.md).
+    core::RotatingLog log(options.settings_folder / "logs" / "engine.log");
+    const LogTo log_to(log);
+    std::function<void(core::JsonRpcDispatcher&)> more_methods = [&](core::JsonRpcDispatcher& dispatcher) {
+        core::register_diagnostics_method(dispatcher, [&] {
+            return gather_diagnostics(options.settings_folder, log, store.get());
+        });
+    };
     if (!options.api_only) {  // there is no link then
         store = std::make_unique<PairedStore>(options.settings_folder / "paired.json");
         discovery = std::make_unique<EngineDiscovery>(options.settings_folder, *store, connected);
@@ -647,7 +741,8 @@ int run_background_engine(const BackgroundOptions& options) {
             if (action == core::FixAction::try_again) requests.try_again();
             if (action == core::FixAction::ask_other_device) requests.ask_other_device();
         };
-        more_methods = [&](core::JsonRpcDispatcher& dispatcher) {
+        more_methods = [&, diagnostics = more_methods](core::JsonRpcDispatcher& dispatcher) {
+            diagnostics(dispatcher);
             core::register_pairing_methods(dispatcher, pairing_api(*pairing, *store, connected, *discovery));
             core::register_layout_methods(dispatcher, layout_api(options.settings_folder, *store, connected, *layouts));
             core::register_settings_methods(dispatcher, settings_api(options.settings_folder, *store, *settings));

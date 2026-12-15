@@ -29,7 +29,9 @@ add_library(edgecross_core
   src/shared_layout.cpp
   src/layout_api.cpp
   src/monitor_watch.cpp
-  src/settings_api.cpp)
+  src/settings_api.cpp
+  src/log.cpp
+  src/diagnostics.cpp)
 add_library(edgecross::core ALIAS edgecross_core)
 
 find_package(OpenSSL REQUIRED)
@@ -69,7 +71,9 @@ if(EDGECROSS_BUILD_TESTS)
     tests/shared_layout_test.cpp
     tests/layout_api_test.cpp
     tests/monitor_watch_test.cpp
-    tests/settings_api_test.cpp)
+    tests/settings_api_test.cpp
+    tests/log_test.cpp
+    tests/diagnostics_test.cpp)
   target_link_libraries(edgecross_core_tests
     PRIVATE edgecross::core GTest::gtest_main edgecross_warnings)
   gtest_discover_tests(edgecross_core_tests)

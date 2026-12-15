@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import type { SettingsChanges, SettingsDevice, SettingsInfo } from '@shared/engine-status'
+import type { DiagnosticsAnswer } from '@shared/diagnostics'
 import { themeChoices, type ThemeChoice } from '@shared/theme'
+import { Button } from '../components/Button'
 import { Card } from '../components/Card'
 import { ChoiceGroup } from '../components/ChoiceGroup'
 import { StatusBadge } from '../components/StatusBadge'
@@ -18,6 +20,7 @@ export function SettingsScreen({ theme }: { theme: Theme }): React.JSX.Element {
   return (
     <>
       <EngineSettings />
+      <Diagnostics />
       <Card title="Appearance">
         <ChoiceGroup label="Theme" options={themeOptions} value={theme.choice} onChange={theme.choose} />
         {theme.notSaved ? (
@@ -234,5 +237,41 @@ function Slider({ label, hint, min, max, step, value, format, onSave }: SliderPr
         </span>
       ) : null}
     </div>
+  )
+}
+
+/** "Export diagnostics": logs, versions and settings without names, for a bug report. */
+function Diagnostics(): React.JSX.Element {
+  const [busy, setBusy] = useState(false)
+  const [answer, setAnswer] = useState<DiagnosticsAnswer | null>(null)
+  const exportThem = async (): Promise<void> => {
+    setBusy(true)
+    try {
+      setAnswer(await window.edgecross.exportDiagnostics())
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <Card title="Diagnostics">
+      <p className="settings-note">
+        EdgeCross keeps a short log on this computer: connections, switches and errors, never your keys or the
+        clipboard. Nothing is sent anywhere. For a bug report, export it with the versions and settings, without
+        the names of your computers or their addresses, and attach the file.
+      </p>
+      <Button onClick={() => void exportThem()} disabled={busy}>
+        {busy ? 'Exporting…' : 'Export diagnostics…'}
+      </Button>
+      {answer && 'path' in answer ? (
+        <div role="status">
+          <StatusBadge tone="ok">{`Saved to ${answer.path}`}</StatusBadge>
+        </div>
+      ) : null}
+      {answer && 'error' in answer ? (
+        <div role="alert">
+          <StatusBadge tone="bad">{answer.error}</StatusBadge>
+        </div>
+      ) : null}
+    </Card>
   )
 }

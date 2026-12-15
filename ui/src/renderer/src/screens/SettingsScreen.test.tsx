@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import type { DiagnosticsAnswer } from '@shared/diagnostics'
 import type { EngineAnswer, SettingsAnswer, SettingsChanges, SettingsInfo } from '@shared/engine-status'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { SettingsScreen } from './SettingsScreen'
@@ -21,12 +22,14 @@ const settings: SettingsInfo = {
 
 const theme = { choice: 'system' as const, notSaved: false, choose: () => {} }
 
+let exportDiagnostics: ReturnType<typeof vi.fn<() => Promise<DiagnosticsAnswer>>>
 let setSettings: ReturnType<typeof vi.fn<(changes: SettingsChanges) => Promise<EngineAnswer>>>
 
 async function open(answer: SettingsAnswer = settings, saved: EngineAnswer = {}) {
   const getSettings = vi.fn(async () => answer)
   setSettings = vi.fn(async (_changes: SettingsChanges) => saved)
-  window.edgecross = { getSettings, setSettings } as never
+  exportDiagnostics = vi.fn(async (): Promise<DiagnosticsAnswer> => ({ path: '/home/me/edgecross-diagnostics.json' }))
+  window.edgecross = { getSettings, setSettings, exportDiagnostics } as never
   await act(async () => render(<SettingsScreen theme={theme} />))
 }
 
@@ -93,5 +96,23 @@ describe('settings screen', () => {
     cleanup()
     await open({ error: 'This engine has no settings yet. Update EdgeCross on this computer.' })
     expect(screen.getByRole('alert').textContent).toMatch(/no settings yet/)
+  })
+
+  it('exports diagnostics and says where they went', async () => {
+    await open()
+    await userEvent.click(screen.getByRole('button', { name: 'Export diagnostics…' }))
+    expect(exportDiagnostics).toHaveBeenCalledOnce()
+    expect(screen.getByText('Saved to /home/me/edgecross-diagnostics.json')).toBeTruthy()
+  })
+
+  it('says nothing when the export is canceled, and why it failed', async () => {
+    await open()
+    exportDiagnostics.mockResolvedValueOnce({ canceled: true })
+    await userEvent.click(screen.getByRole('button', { name: 'Export diagnostics…' }))
+    expect(screen.queryByText(/^Saved to/)).toBeNull()
+    expect(screen.queryByRole('alert')).toBeNull()
+    exportDiagnostics.mockResolvedValueOnce({ error: 'Cannot write /mnt/x.json. Choose another folder.' })
+    await userEvent.click(screen.getByRole('button', { name: 'Export diagnostics…' }))
+    expect(screen.getByRole('alert').textContent).toMatch(/^Cannot write/)
   })
 })

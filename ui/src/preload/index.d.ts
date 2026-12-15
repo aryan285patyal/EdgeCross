@@ -8,6 +8,7 @@ import type {
   SettingsChanges,
   ThisDevice
 } from '../shared/engine-status'
+import type { DiagnosticsAnswer } from '../shared/diagnostics'
 import type { ThemeChoice } from '../shared/theme'
 
 export interface EdgeCrossApi {
@@ -22,6 +23,7 @@ export interface EdgeCrossApi {
   getLayout(): Promise<LayoutAnswer>
   setLayout(placements: Placement[]): Promise<EngineAnswer>
   getSettings(): Promise<SettingsAnswer>
+  exportDiagnostics(): Promise<DiagnosticsAnswer>
   setSettings(changes: SettingsChanges): Promise<EngineAnswer>
   nearbyDevices(): Promise<NearbyAnswer>
   readonly platform: string
