@@ -8,7 +8,7 @@ namespace edgecross::core {
 namespace {
 
 std::string status_text(const EngineStatus& status) {
-    if (!status.problem.empty()) return status.problem;
+    if (status.problem) return status.problem->title;
     if (!status.set_up) return "Not set up yet";
     switch (status.link.phase) {
         case LinkState::Phase::disconnected: return "Not connected";
@@ -64,13 +64,20 @@ std::uint32_t color_at(TrayIcon icon, bool dark_background, double line, double 
 TrayView tray_view(const EngineStatus& status) {
     const bool connected = status.link.phase != LinkState::Phase::disconnected;
     TrayView view;
-    view.icon = !status.problem.empty() ? TrayIcon::problem
+    view.icon = status.problem ? TrayIcon::problem
                 : connected             ? TrayIcon::connected
                                         : TrayIcon::disconnected;
     view.status = status_text(status);
     view.items.push_back({view.status, std::nullopt, false, {}});
     if (!status.notice.empty()) view.items.push_back({status.notice, std::nullopt, false, {}});
-    if (!status.problem.empty()) view.items.push_back({"Try again", TrayAction::try_again, true, {}});
+    if (status.problem) {
+        view.items.push_back({"What happened?", TrayAction::show_problem, true, {}});
+        const Fix& fix = status.problem->fix;
+        if (fix.action == FixAction::try_again) view.items.push_back({fix.label, TrayAction::try_again, true, {}});
+        if (fix.action == FixAction::ask_other_device) {
+            view.items.push_back({fix.label, TrayAction::ask_other_device, true, {}});
+        }
+    }
     view.items.push_back({});
     // Two actions, so that a click does what the menu showed even if the lock
     // changed while it was open.
@@ -81,6 +88,11 @@ TrayView tray_view(const EngineStatus& status) {
     view.items.push_back({});
     view.items.push_back({"Quit EdgeCross", TrayAction::quit, true, {}});
     return view;
+}
+
+bool deserves_notification(const std::optional<Problem>& last_notified, const std::optional<Problem>& now) {
+    return now && (!last_notified || last_notified->kind != now->kind ||
+                   last_notified->on_other_device != now->on_other_device);
 }
 
 Image draw_tray_icon(TrayIcon icon, int size, bool dark_background) {

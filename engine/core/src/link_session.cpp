@@ -40,7 +40,7 @@ void LinkSession::start() {
 }
 
 std::optional<LinkError> LinkSession::on_stream_bytes(std::string_view bytes) {
-    if (state_ == State::failed) return LinkError{CloseReason::protocol_error, "the connection already failed"};
+    if (state_ == State::failed) return LinkError{CloseReason::protocol_error, "the connection already failed", {}};
 
     for (const std::string& frame : decoder_.push(bytes)) {
         v1::StreamMessage message;
@@ -77,10 +77,12 @@ std::optional<LinkError> LinkSession::on_hello(const v1::StreamMessage& message)
     if (hello.protocol_version() != self_.protocol_version) {
         const std::string peer = display_name({hello.device_name(), hello.app_version()});
         const bool peer_is_older = hello.protocol_version() < self_.protocol_version;
-        return fail(peer_is_older ? CloseReason::peer_too_old : CloseReason::peer_too_new,
-                    "Update EdgeCross on " + (peer_is_older ? peer : std::string("this device")) + ": " + peer +
-                        " has version " + hello.app_version() + " and this device has version " +
-                        self_.app_version + ", which do not work together");
+        LinkError error = fail(peer_is_older ? CloseReason::peer_too_old : CloseReason::peer_too_new,
+                               "Update EdgeCross on " + (peer_is_older ? peer : std::string("this device")) + ": " +
+                                   peer + " has version " + hello.app_version() + " and this device has version " +
+                                   self_.app_version + ", which do not work together");
+        error.peer = hello.device_name();
+        return error;
     }
     state_ = State::ready;
     handler_.on_ready({hello.device_name(), hello.app_version(), hello.protocol_version()});
@@ -89,7 +91,7 @@ std::optional<LinkError> LinkSession::on_hello(const v1::StreamMessage& message)
 
 LinkError LinkSession::fail(CloseReason reason, std::string message) {
     state_ = State::failed;
-    return {reason, std::move(message)};
+    return {reason, std::move(message), {}};
 }
 
 }  // namespace edgecross::core

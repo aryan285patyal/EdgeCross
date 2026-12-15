@@ -18,6 +18,11 @@ const api = {
   onEngineSnapshot: (listener: (snapshot: EngineSnapshot) => void): (() => void) =>
     subscribe('engine:snapshot', listener),
 
+  /** Runs the fix for the engine's current problem: opens its link, or asks the engine. */
+  fixProblem: (): Promise<void> => ipcRenderer.invoke('problem:fix'),
+  /** Opens the settings window, or brings it to the front. */
+  openMainWindow: (): void => ipcRenderer.send('window:open-main'),
+
   getTheme: (): Promise<ThemeChoice> => ipcRenderer.invoke('theme:get'),
   /** Applies the theme and remembers it. */
   setTheme: (theme: ThemeChoice): Promise<void> => ipcRenderer.invoke('theme:set', theme),

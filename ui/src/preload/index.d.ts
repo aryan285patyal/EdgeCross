@@ -4,6 +4,8 @@ import type { ThemeChoice } from '../shared/theme'
 export interface EdgeCrossApi {
   getEngineSnapshot(): Promise<EngineSnapshot>
   onEngineSnapshot(listener: (snapshot: EngineSnapshot) => void): () => void
+  fixProblem(): Promise<void>
+  openMainWindow(): void
   getTheme(): Promise<ThemeChoice>
   setTheme(theme: ThemeChoice): Promise<void>
   minimizeWindow(): void

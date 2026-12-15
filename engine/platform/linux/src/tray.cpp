@@ -27,6 +27,10 @@ constexpr char menu_path[] = "/StatusNotifierItem/Menu";
 constexpr char menu_interface[] = "com.canonical.dbusmenu";
 constexpr char watcher_name[] = "org.kde.StatusNotifierWatcher";
 constexpr char watcher_path[] = "/StatusNotifierWatcher";
+// The desktop's own notifications:
+//   https://specifications.freedesktop.org/notification-spec/latest/
+constexpr char notifications_name[] = "org.freedesktop.Notifications";
+constexpr char notifications_path[] = "/org/freedesktop/Notifications";
 
 constexpr char introspection[] = R"xml(
 <node>
@@ -195,6 +199,10 @@ public:
         post([this, view] { update(view); });
     }
 
+    void notify(const core::Problem& problem) override {
+        post([this, problem] { send_notification(problem); });
+    }
+
 private:
     void finish() {
         thread_.join();
@@ -226,8 +234,12 @@ private:
             const guint watch = g_bus_watch_name_on_connection(connection_.get(), watcher_name,
                                                                G_BUS_NAME_WATCHER_FLAGS_NONE, &on_watcher_appeared,
                                                                nullptr, nullptr, nullptr);
+            const guint clicks = g_dbus_connection_signal_subscribe(
+                connection_.get(), notifications_name, notifications_name, "ActionInvoked", notifications_path,
+                nullptr, G_DBUS_SIGNAL_FLAGS_NONE, &on_notification_action, this, nullptr);
             ready.set_value();
             g_main_loop_run(loop_);
+            g_dbus_connection_signal_unsubscribe(connection_.get(), clicks);
             g_bus_unwatch_name(watch);
         } catch (...) {
             ready.set_exception(std::current_exception());  // only connect() throws
@@ -277,6 +289,24 @@ private:
         }
     }
 
+    // Replaces the notification shown before, if it is still there.
+    void send_notification(const core::Problem& problem) {
+        GVariantBuilder actions;
+        g_variant_builder_init(&actions, G_VARIANT_TYPE_STRING_ARRAY);
+        // "default" is a click on the notification itself.
+        for (const char* action : {"default", "Show details"}) g_variant_builder_add(&actions, "s", action);
+        GVariantBuilder hints;
+        g_variant_builder_init(&hints, G_VARIANT_TYPE_VARDICT);
+        g_variant_builder_add(&hints, "{sv}", "urgency", g_variant_new_byte(1));  // normal
+        g_variant_builder_add(&hints, "{sv}", "category", text("network.error"));
+        g_dbus_connection_call(connection_.get(), notifications_name, notifications_path, notifications_name,
+                               "Notify",
+                               g_variant_new("(susssasa{sv}i)", "EdgeCross", notification_, "", problem.title.c_str(),
+                                             problem.details.c_str(), &actions, &hints, -1),
+                               G_VARIANT_TYPE("(u)"), G_DBUS_CALL_FLAGS_NONE, -1, nullptr, &on_notification_shown,
+                               this);
+    }
+
     void on_menu_event(gint32 id, std::string_view event) {
         if (event != "clicked") return;
         const auto index = find_item(view_, id);
@@ -285,6 +315,22 @@ private:
     }
 
     // ---------- Called by GDBus ----------
+
+    static void on_notification_shown(GObject* connection, GAsyncResult* result, gpointer self) {
+        // Without a notification server this fails; the tray still says it all.
+        const GLibPtr<GVariant> reply(
+            g_dbus_connection_call_finish(reinterpret_cast<GDBusConnection*>(connection), result, nullptr));
+        if (reply != nullptr) g_variant_get(reply.get(), "(u)", &static_cast<LinuxTray*>(self)->notification_);
+    }
+
+    static void on_notification_action(GDBusConnection*, const gchar*, const gchar*, const gchar*, const gchar*,
+                                       GVariant* arguments, gpointer data) {
+        auto* self = static_cast<LinuxTray*>(data);
+        guint32 id = 0;
+        const gchar* action = nullptr;
+        g_variant_get(arguments, "(u&s)", &id, &action);
+        if (id != 0 && id == self->notification_) self->on_action_(core::TrayAction::show_problem);
+    }
 
     // The watcher is the part of the desktop that shows the icons.
     static void on_watcher_appeared(GDBusConnection* connection, const gchar*, const gchar*, gpointer) {
@@ -406,6 +452,7 @@ private:
     GLibPtr<GDBusConnection> connection_;
     core::TrayView view_;
     guint32 revision_ = 1;
+    guint32 notification_ = 0;  // the one shown last; 0 if none
 };
 
 }  // namespace

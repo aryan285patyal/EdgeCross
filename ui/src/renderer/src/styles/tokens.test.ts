@@ -38,6 +38,7 @@ const pairs: [string, string, number][] = [
   ['on-accent', 'accent', text],
   ['on-bad', 'bad', text],
   ['bad', 'card', text],
+  ['bad', 'panel', text], // a fix that failed, in the problem window
   ['ink', 'field', text],
   ['muted', 'field', text],
   ...['panel', 'card', 'field'].map((surface): [string, string, number] => ['control-line', surface, shape]),

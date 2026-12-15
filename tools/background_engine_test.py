@@ -71,7 +71,13 @@ class BackgroundEngineTest(unittest.TestCase):
 
     def ask_for_status(self):
         """What the settings app does: connect, ask, and go away."""
-        request = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "engine.status"}).encode() + b"\n"
+        return self.call("engine.status")["result"]["state"]
+
+    def call(self, method, params=None):
+        message = {"jsonrpc": "2.0", "id": 1, "method": method}
+        if params is not None:
+            message["params"] = params
+        request = json.dumps(message).encode() + b"\n"
         if ON_WINDOWS:
             with open(self.endpoint, "r+b", buffering=0) as pipe:
                 pipe.write(request)
@@ -81,7 +87,7 @@ class BackgroundEngineTest(unittest.TestCase):
                 connection.connect(self.endpoint)
                 connection.sendall(request)
                 answer = connection.recv(4096)
-        return json.loads(answer)["result"]["state"]
+        return json.loads(answer)
 
     def test_keeps_running_when_the_settings_app_comes_and_goes(self):
         engine = self.start()
@@ -108,6 +114,20 @@ class BackgroundEngineTest(unittest.TestCase):
         self.output.clear()
         self.wait_for_output("cannot use", timeout=20)
         self.assertIsNone(engine.poll())
+
+    def test_tells_the_settings_app_about_a_problem_and_its_fix(self):
+        self.start()
+        self.assertIsNone(self.call("engine.status")["result"]["problem"])
+        self.link_file.parent.mkdir()
+        self.link_file.write_text("{}", encoding="utf-8")
+        self.wait_for_output("cannot use")
+        status = self.call("engine.status")["result"]
+        self.assertEqual(status["problem"]["kind"], "setup")
+        self.assertIn("Cannot use", status["problem"]["details"])
+        self.assertEqual(status["problem"]["fix"]["action"], "try-again")
+        self.assertEqual(status["link"], {"phase": "disconnected"})
+        self.assertEqual(self.call("problem.fix", {"action": "try-again"})["result"], {})
+        self.assertEqual(self.call("problem.fix", {"action": "format-disk"})["error"]["code"], -32602)
 
     @unittest.skipIf(ON_WINDOWS, "Windows has no such signal")
     def test_stops_cleanly_at_the_end_of_the_session(self):

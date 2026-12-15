@@ -75,6 +75,7 @@ protected:
                                             nullptr, nullptr, nullptr, nullptr);
     }
     void stop_watcher() { g_bus_unown_name(own_); }
+    GDBusConnection* desktop_for_test() { return desktop_; }
 
     template <class Condition>
     static bool wait_for(Condition condition) {
@@ -218,6 +219,81 @@ TEST_F(TrayTest, AClickDoesWhatTheItemSays) {
     ASSERT_TRUE(wait_for([&] { return has(layout(), "Not set up yet"); }));
     send_event(1, "clicked");
     EXPECT_EQ(last, -1);
+}
+
+// Plays the part of the desktop's notification server.
+class Notifications {
+public:
+    explicit Notifications(GDBusConnection* desktop) : desktop_(desktop) {
+        static constexpr char xml[] = R"(<node><interface name="org.freedesktop.Notifications">
+          <method name="Notify">
+            <arg type="s" direction="in"/><arg type="u" direction="in"/><arg type="s" direction="in"/>
+            <arg type="s" direction="in"/><arg type="s" direction="in"/><arg type="as" direction="in"/>
+            <arg type="a{sv}" direction="in"/><arg type="i" direction="in"/><arg type="u" direction="out"/>
+          </method></interface></node>)";
+        const GLibPtr<GDBusNodeInfo> info(g_dbus_node_info_new_for_xml(xml, nullptr));
+        static constexpr GDBusInterfaceVTable methods{&on_notify, nullptr, nullptr, {}};
+        object_ = g_dbus_connection_register_object(desktop_, "/org/freedesktop/Notifications", info->interfaces[0],
+                                                    &methods, this, nullptr, nullptr);
+        name_ = g_bus_own_name_on_connection(desktop_, "org.freedesktop.Notifications", G_BUS_NAME_OWNER_FLAGS_NONE,
+                                             nullptr, nullptr, nullptr, nullptr);
+    }
+    ~Notifications() {
+        g_bus_unown_name(name_);
+        g_dbus_connection_unregister_object(desktop_, object_);
+    }
+
+    void click(guint32 id) {
+        g_dbus_connection_emit_signal(desktop_, nullptr, "/org/freedesktop/Notifications",
+                                      "org.freedesktop.Notifications", "ActionInvoked",
+                                      g_variant_new("(us)", id, "default"), nullptr);
+    }
+
+    std::vector<std::string> shown;  // "replaced id: summary | body"
+
+private:
+    static void on_notify(GDBusConnection*, const gchar*, const gchar*, const gchar*, const gchar*,
+                          GVariant* arguments, GDBusMethodInvocation* call, gpointer data) {
+        auto* self = static_cast<Notifications*>(data);
+        guint32 replaces = 0;
+        const gchar* summary = nullptr;
+        const gchar* body = nullptr;
+        g_variant_get(arguments, "(&su&s&s&s@as@a{sv}i)", nullptr, &replaces, nullptr, &summary, &body, nullptr,
+                      nullptr, nullptr);
+        self->shown.push_back(std::to_string(replaces) + ": " + summary + " | " + body);
+        g_dbus_method_invocation_return_value(call, g_variant_new("(u)", 41 + self->shown.size()));
+    }
+
+    GDBusConnection* desktop_;
+    guint object_ = 0;
+    guint name_ = 0;
+};
+
+TEST_F(TrayTest, ShowsANotificationThatOpensTheDetails) {
+    Notifications notifications(desktop_for_test());
+    std::atomic<int> last{-1};
+    const auto tray = platform::make_tray([&](TrayAction action) { last = static_cast<int>(action); });
+    const core::Problem problem = core::problem_here(core::ProblemKind::connection_lost, "Ubuntu");
+    tray->notify(problem);
+    ASSERT_TRUE(wait_for([&] { return notifications.shown.size() == 1; }));
+    EXPECT_EQ(notifications.shown[0], "0: " + problem.title + " | " + problem.details);
+
+    notifications.click(99);  // somebody else's
+    notifications.click(42);
+    ASSERT_TRUE(wait_for([&] { return last == static_cast<int>(TrayAction::show_problem); }));
+
+    tray->notify(core::problem_here(core::ProblemKind::remote_control_denied, "Windows"));
+    ASSERT_TRUE(wait_for([&] { return notifications.shown.size() == 2; }));
+    EXPECT_TRUE(notifications.shown[1].starts_with("42: Remote control was not allowed"));  // replaces the first
+}
+
+TEST_F(TrayTest, WorksWithoutANotificationServer) {
+    std::atomic<int> last{-1};
+    const auto tray = platform::make_tray([&](TrayAction action) { last = static_cast<int>(action); });
+    tray->notify(core::problem_here(core::ProblemKind::connection_lost, "Ubuntu"));
+    start_watcher();
+    tray->show(connected_view(false));
+    ASSERT_TRUE(wait_for([&] { return !item_owner.empty(); }));
 }
 
 TEST(Tray, NeedsASessionBus) {

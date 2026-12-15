@@ -6,9 +6,9 @@ import './styles/tokens.css'
 import './styles/base.css'
 import './frame.css'
 import App from './App'
+import { ProblemWindow } from './problem/ProblemWindow'
 
-createRoot(document.getElementById('root') as HTMLElement).render(
-  <StrictMode>
-    <App />
-  </StrictMode>
-)
+// The main process opens the problem window with this hash.
+const page = window.location.hash === '#problem' ? <ProblemWindow /> : <App />
+
+createRoot(document.getElementById('root') as HTMLElement).render(<StrictMode>{page}</StrictMode>)

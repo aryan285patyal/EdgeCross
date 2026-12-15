@@ -57,6 +57,8 @@ To test two engines on one computer without hardware, or to measure the delay,
 see [docs/testing.md](docs/testing.md).
 
 To control an Ubuntu PC from a Windows PC, see [docs/link.md](docs/link.md).
+When something goes wrong, both PCs say what and offer a fix: see
+[docs/problems.md](docs/problems.md).
 To check that EdgeCross can control an Ubuntu desktop, see
 [docs/linux-injection.md](docs/linux-injection.md). To try keyboard and mouse
 capture on Windows, see [docs/windows-capture.md](docs/windows-capture.md).

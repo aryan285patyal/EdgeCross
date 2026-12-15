@@ -376,8 +376,11 @@ TEST_F(ControlTest, BothDevicesKnowHowTheLinkIsDoing) {
     run();
     windows_link.close(CloseReason::normal);
     run();
-    EXPECT_EQ(windows_state, (LinkState{Phase::disconnected, "", false}));
-    EXPECT_EQ(ubuntu_state, LinkState{});
+    // The transport closed under the Controller, which therefore saw a lost connection.
+    EXPECT_EQ(windows_state.phase, Phase::disconnected);
+    EXPECT_EQ(windows_state.peer, "");
+    EXPECT_EQ(windows_state.locked, false);
+    EXPECT_EQ(ubuntu_state, LinkState{});  // Ubuntu was told it was on purpose
 }
 
 TEST_F(ControlTest, BothDevicesCanLockThePointerAndSeeTheLock) {
@@ -412,4 +415,135 @@ TEST_F(ControlTest, AskingForALockWithoutAConnectionDoesNothing) {
     controlled.request_lock(true);
     run();
     EXPECT_FALSE(capture.switch_.locked());
+}
+
+// ---------- Problems on both devices (issue #9) ----------
+
+TEST_F(ControlTest, ALostConnectionIsAProblemOnBothDevices) {
+    connect();
+    EXPECT_FALSE(windows_state.problem);
+    windows_link.cut();
+    run();
+    ASSERT_TRUE(windows_state.problem);
+    EXPECT_EQ(windows_state.problem->kind, ProblemKind::connection_lost);
+    EXPECT_EQ(windows_state.problem->title, "The connection to Ubuntu was lost");
+    ASSERT_TRUE(ubuntu_state.problem);
+    EXPECT_EQ(ubuntu_state.problem->kind, ProblemKind::connection_lost);
+    connect();
+    EXPECT_FALSE(windows_state.problem);
+    EXPECT_FALSE(ubuntu_state.problem);
+}
+
+TEST_F(ControlTest, AFailedAttemptIsNoProblemYet) {
+    controller_inbox.on_link_event({7, LinkClosed{std::nullopt, "nothing answers at 10.0.0.2"}});
+    run();
+    EXPECT_FALSE(windows_state.problem);
+}
+
+TEST_F(ControlTest, QuittingOnPurposeIsNoProblem) {
+    connect();
+    controller.stop();
+    run();
+    EXPECT_FALSE(windows_state.problem);
+    EXPECT_FALSE(ubuntu_state.problem);
+}
+
+TEST_F(ControlTest, TheControlledDeviceTellsWhyItCannotTakeInput) {
+    connect();
+    capture.press_hotkey();
+    capture.switch_.on_key(hid::a, true);
+    run();
+    sink.calls.clear();
+    controlled.fail(ProblemKind::remote_control_stopped);
+    EXPECT_EQ(sink.calls, (Calls{"key 0x04 up"}));
+    run();
+    EXPECT_FALSE(capture.switch_.remote());
+    ASSERT_TRUE(windows_state.problem);
+    EXPECT_EQ(*windows_state.problem, problem_there(ProblemKind::remote_control_stopped, "Ubuntu"));
+    EXPECT_EQ(windows_state.phase, LinkState::Phase::connected);  // still connected, to ask again
+    ASSERT_TRUE(ubuntu_state.problem);
+    EXPECT_EQ(*ubuntu_state.problem, problem_here(ProblemKind::remote_control_stopped, "Windows"));
+    // Input can no longer reach the sink.
+    capture.press_hotkey();
+    capture.switch_.on_key(hid::space, true);
+    run();
+    EXPECT_FALSE(capture.switch_.remote());
+    EXPECT_EQ(sink.calls, (Calls{"key 0x04 up"}));
+}
+
+TEST_F(ControlTest, AProblemBeforeTheConnectionIsToldOnConnecting) {
+    controlled.fail(ProblemKind::remote_control_denied);
+    connect();
+    ASSERT_TRUE(windows_state.problem);
+    EXPECT_EQ(windows_state.problem->kind, ProblemKind::remote_control_denied);
+    EXPECT_TRUE(windows_state.problem->on_other_device);
+    capture.press_hotkey();
+    EXPECT_FALSE(capture.switch_.remote());  // no monitors came, so there is nothing to control
+}
+
+TEST_F(ControlTest, TheOtherDeviceCanAskToTryAgain) {
+    controlled.fail(ProblemKind::remote_control_denied);
+    connect();
+    EXPECT_FALSE(controlled.take_try_again());
+    controller.ask_peer_to_try_again();
+    run();
+    EXPECT_TRUE(controlled.take_try_again());
+    EXPECT_FALSE(controlled.take_try_again());  // only once
+}
+
+TEST_F(ControlTest, TryAgainMeansNothingWithoutAProblem) {
+    connect();
+    controller.ask_peer_to_try_again();
+    run();
+    EXPECT_FALSE(controlled.take_try_again());
+}
+
+TEST_F(ControlTest, BlockedCaptureIsShownOnBothDevicesUntilItIsOver) {
+    connect();
+    controller.set_capture_blocked(true);
+    run();
+    ASSERT_TRUE(windows_state.problem);
+    EXPECT_EQ(*windows_state.problem, problem_here(ProblemKind::capture_blocked, "Ubuntu"));
+    ASSERT_TRUE(ubuntu_state.problem);
+    EXPECT_EQ(*ubuntu_state.problem, problem_there(ProblemKind::capture_blocked, "Windows"));
+    controller.set_capture_blocked(false);
+    run();
+    EXPECT_FALSE(windows_state.problem);
+    EXPECT_FALSE(ubuntu_state.problem);
+}
+
+TEST_F(ControlTest, BlockedCaptureIsToldOnConnectingAndForgottenWithTheConnection) {
+    controller.set_capture_blocked(true);
+    connect();
+    ASSERT_TRUE(ubuntu_state.problem);
+    EXPECT_EQ(ubuntu_state.problem->kind, ProblemKind::capture_blocked);
+    controller.stop();
+    run();
+    EXPECT_FALSE(ubuntu_state.problem);  // only Windows could say when it is over
+}
+
+TEST(ControlVersions, BothDevicesNameTheOneToUpdate) {
+    FakePeerLink old_link;
+    FakePeerLink new_link;
+    ControllerInbox old_inbox(64);
+    ControlledInbox new_inbox(64);
+    old_link.emit = [&](LinkEvent event) { old_inbox.on_link_event(std::move(event)); };
+    new_link.emit = [&](LinkEvent event) { new_inbox.push(std::move(event)); };
+    FakeCapture capture(old_inbox);
+    FakeInputSink sink;
+    LinkState old_state;
+    LinkState new_state;
+    Controller windows(DeviceInfo{"Windows", "0.1.0", 1}, old_inbox, old_link, capture, no_monitors, std::nullopt,
+                       [](const std::string&) {}, [&](const LinkState& state) { old_state = state; });
+    Controlled ubuntu(DeviceInfo{"Ubuntu", "0.2.0", 2}, new_inbox, new_link, sink, no_monitors,
+                      [](const std::string&) {}, [&](const LinkState& state) { new_state = state; });
+    old_link.connect_to(new_link, 1);
+    for (int i = 0; i < 5; ++i) {
+        windows.run_once(0ms);
+        ubuntu.run_once(0ms);
+    }
+    ASSERT_TRUE(old_state.problem);
+    EXPECT_EQ(old_state.problem->title, "Update EdgeCross on this PC");
+    ASSERT_TRUE(new_state.problem);
+    EXPECT_EQ(new_state.problem->title, "Update EdgeCross on Windows");
 }

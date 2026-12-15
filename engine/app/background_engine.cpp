@@ -9,8 +9,11 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <string_view>
 #include <thread>
 #include <utility>
+
+#include <nlohmann/json.hpp>
 
 #include "edgecross/core/tray.hpp"
 #include "edgecross/platform/tray.hpp"
@@ -31,30 +34,63 @@ namespace {
 constexpr auto look_for_link_file_interval = 2s;
 constexpr auto retry_interval = 10s;
 
+std::string_view to_string(core::LinkState::Phase phase) {
+    switch (phase) {
+        case core::LinkState::Phase::disconnected: return "disconnected";
+        case core::LinkState::Phase::connected: return "connected";
+        case core::LinkState::Phase::controlling: return "controlling";
+        case core::LinkState::Phase::controlled: return "controlled";
+    }
+    return "disconnected";
+}
+
 // Windows ends the process about 5 s after it announced the end of the session.
 constexpr auto session_end_timeout = 4s;
 
-// The engine's status, shown by the tray icon. Thread-safe.
+// The engine's status, shown by the tray icon and the settings app. Thread-safe.
 class ShownStatus {
 public:
     void update(const std::function<void(core::EngineStatus&)>& change) {
         const std::lock_guard lock(mutex_);
         change(status_);
-        if (tray_ != nullptr) tray_->show(core::tray_view(status_));
+        show();
     }
     void show_on(core::Tray* tray) {
         const std::lock_guard lock(mutex_);
         tray_ = tray;
-        if (tray_ != nullptr) tray_->show(core::tray_view(status_));
+        show();
+    }
+
+    // For "engine.status" (docs/ipc.md).
+    nlohmann::json details() {
+        const std::lock_guard lock(mutex_);
+        nlohmann::json link{{"phase", to_string(status_.link.phase)}};
+        if (!status_.link.peer.empty()) link["peer"] = status_.link.peer;
+        return {{"setUp", status_.set_up},
+                {"link", std::move(link)},
+                {"problem", status_.problem ? core::to_json(*status_.problem) : nlohmann::json(nullptr)}};
     }
 
 private:
+    void show() {
+        if (tray_ == nullptr) return;
+        tray_->show(core::tray_view(status_));
+        if (core::deserves_notification(notified_, status_.problem)) {
+            tray_->notify(*status_.problem);
+            notified_ = status_.problem;
+        } else if (!status_.problem && status_.link.phase != core::LinkState::Phase::disconnected) {
+            notified_.reset();  // sharing works again
+        }
+    }
+
     std::mutex mutex_;
     core::EngineStatus status_;
     core::Tray* tray_ = nullptr;
+    std::optional<core::Problem> notified_;  // the last notification
 };
 
-// What the user chose in the tray menu, for the thread that runs the link.
+// What the user chose in the tray menu or the settings app, for the thread
+// that runs the link.
 class LinkRequests {
 public:
     void lock(bool locked) {
@@ -67,11 +103,14 @@ public:
     }
     void try_again() { try_again_.store(true); }
     bool take_try_again() { return try_again_.exchange(false); }
+    void ask_other_device() { ask_other_device_.store(true); }
+    bool take_ask_other_device() { return ask_other_device_.exchange(false); }
 
 private:
     std::mutex mutex_;
     std::optional<bool> locked_;
     std::atomic<bool> try_again_{false};
+    std::atomic<bool> ask_other_device_{false};
 };
 
 std::unique_ptr<core::Tray> start_tray(core::Tray::ActionHandler on_action, std::function<void()> on_session_end) {
@@ -99,7 +138,7 @@ public:
             if (std::error_code ignored; !fs::exists(link_file_, ignored)) {
                 status_.update([](core::EngineStatus& status) {
                     status.set_up = false;
-                    status.problem.clear();
+                    status.problem.reset();
                 });
                 wait(look_for_link_file_interval);
                 continue;
@@ -112,17 +151,20 @@ public:
 private:
     // Runs the link. If it fails, waits until trying again makes sense.
     void run_once() {
-        LinkProblem problem;
+        core::Problem problem;
         try {
-            run_link(load_link_config(link_file_),
-                     {[this] { return stop_.requested(); }, report_,
-                      [this](const core::LinkState& state) {
-                          status_.update([&](core::EngineStatus& status) {
-                              status.link = state;
-                              status.problem.clear();
-                          });
-                      },
-                      [this] { return requests_.take_lock(); }});
+            LinkHost host{[this] { return stop_.requested(); }, report_,
+                          [this](const core::LinkState& state) {
+                              status_.update([&](core::EngineStatus& status) {
+                                  status.link = state;
+                                  status.problem = state.problem;
+                              });
+                          },
+                          [this] { return requests_.take_lock(); }};
+            host.take_try_again = [this] { return requests_.take_try_again(); };
+            host.take_ask_other_device = [this] { return requests_.take_ask_other_device(); };
+            host.answer_problems = true;
+            run_link(load_link_config(link_file_), host);
             return;
         } catch (const std::exception& error) {
             report_(error.what());
@@ -131,20 +173,20 @@ private:
         requests_.take_try_again();  // an old one
         status_.update([&](core::EngineStatus& status) {
             status.link = {};
-            status.problem = problem.text;
+            status.problem = problem;
         });
-        wait(problem.temporary ? std::optional(retry_interval) : std::nullopt);
+        wait(retry_interval);
     }
 
     // Ends early when the user wants to try again or stop.
-    void wait(std::optional<std::chrono::steady_clock::duration> duration) {
+    void wait(std::chrono::steady_clock::duration duration) {
         const auto start = std::chrono::steady_clock::now();
         while (!stop_.requested()) {
             if (requests_.take_try_again()) {
-                status_.update([](core::EngineStatus& status) { status.problem.clear(); });
+                status_.update([](core::EngineStatus& status) { status.problem.reset(); });
                 return;
             }
-            if (duration && std::chrono::steady_clock::now() - start >= *duration) return;
+            if (std::chrono::steady_clock::now() - start >= duration) return;
             std::this_thread::sleep_for(100ms);
         }
     }
@@ -156,9 +198,17 @@ private:
     const core::StatusReport report_ = status_printer();
 };
 
-void run_link_and_tray(const fs::path& link_file, StopRequest& stop) {
-    ShownStatus status;
-    LinkRequests requests;
+void open_settings(ShownStatus& status, bool show_problem) {
+    std::string notice;
+    try {
+        open_settings_app(show_problem);
+    } catch (const std::exception& error) {
+        notice = std::string("Cannot open the settings: ") + error.what();
+    }
+    status.update([&](core::EngineStatus& shown) { shown.notice = notice; });
+}
+
+void run_link_and_tray(const fs::path& link_file, StopRequest& stop, ShownStatus& status, LinkRequests& requests) {
     std::promise<void> link_stopped;
 
     const auto on_action = [&](core::TrayAction action) {
@@ -166,16 +216,9 @@ void run_link_and_tray(const fs::path& link_file, StopRequest& stop) {
             case core::TrayAction::lock: requests.lock(true); break;
             case core::TrayAction::unlock: requests.lock(false); break;
             case core::TrayAction::try_again: requests.try_again(); break;
-            case core::TrayAction::open_settings: {
-                std::string notice;
-                try {
-                    open_settings_app();
-                } catch (const std::exception& error) {
-                    notice = std::string("Cannot open the settings: ") + error.what();
-                }
-                status.update([&](core::EngineStatus& shown) { shown.notice = notice; });
-                break;
-            }
+            case core::TrayAction::ask_other_device: requests.ask_other_device(); break;
+            case core::TrayAction::open_settings: open_settings(status, false); break;
+            case core::TrayAction::show_problem: open_settings(status, true); break;
             case core::TrayAction::quit: stop.request(); break;
         }
     };
@@ -195,13 +238,23 @@ void run_link_and_tray(const fs::path& link_file, StopRequest& stop) {
 
 int run_background_engine(const BackgroundOptions& options) {
     StopRequest stop;  // destroyed last: Windows may end the process afterwards
-    const LocalApi api(options.endpoint, stop);
+    ShownStatus status;
+    LinkRequests requests;
+    core::EngineInfo info{EDGECROSS_VERSION, {}, {}};
+    if (!options.api_only) {  // there is no link then
+        info.details = [&status] { return status.details(); };
+        info.fix = [&requests](core::FixAction action) {
+            if (action == core::FixAction::try_again) requests.try_again();
+            if (action == core::FixAction::ask_other_device) requests.ask_other_device();
+        };
+    }
+    const LocalApi api(options.endpoint, stop, std::move(info));
     // Tests wait for this exact line.
     print_line("EdgeCross engine " EDGECROSS_VERSION " listening on " + options.endpoint);
     if (options.api_only) {
         while (!stop.requested()) std::this_thread::sleep_for(50ms);
     } else {
-        run_link_and_tray(options.link_file, stop);
+        run_link_and_tray(options.link_file, stop, status, requests);
     }
     print_line("EdgeCross engine stopped");
     return api.failed() ? exit_code::error : exit_code::ok;

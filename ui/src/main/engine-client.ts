@@ -2,7 +2,7 @@
 // Speaks newline-delimited JSON-RPC 2.0 over a named pipe / Unix socket.
 import { EventEmitter } from 'node:events'
 import { createConnection, type Socket } from 'node:net'
-import type { EngineStatus } from '../shared/engine-status'
+import { parseLink, parseProblem, type EngineStatus, type FixAction } from '../shared/engine-status'
 import { LineDecoder } from './line-decoder'
 
 export interface EngineClientOptions {
@@ -108,17 +108,29 @@ export class EngineClient extends EventEmitter<{ status: [EngineStatus] }> {
     if (socket && this.running) this.setStatus({ state: 'not-running', reason: reason.message })
   }
 
+  /** Runs the fix the engine offers for its problem (problem.fix in docs/ipc.md). */
+  async fixProblem(action: Exclude<FixAction, 'open-link'>): Promise<void> {
+    await this.request('problem.fix', { action })
+    // Show what the fix did without waiting for the next poll.
+    if (this.connected) void this.refreshStatus()
+  }
+
   private async refreshStatus(): Promise<void> {
     try {
-      const result = (await this.request('engine.status')) as { version?: unknown }
+      const result = (await this.request('engine.status')) as { version?: unknown; link?: unknown; problem?: unknown }
       if (typeof result?.version !== 'string') throw new Error('engine.status returned no version')
-      this.setStatus({ state: 'connected', version: result.version })
+      const status: EngineStatus = { state: 'connected', version: result.version }
+      const link = parseLink(result.link)
+      if (link) status.link = link
+      // Older engines do not say; null means there is no problem.
+      if ('problem' in result) status.problem = parseProblem(result.problem)
+      this.setStatus(status)
     } catch (error) {
       this.disconnect(error instanceof Error ? error : new Error(String(error)))
     }
   }
 
-  private request(method: string): Promise<unknown> {
+  private request(method: string, params?: object): Promise<unknown> {
     const socket = this.socket
     if (!socket) return Promise.reject(new Error('not connected'))
     const id = this.nextId++
@@ -128,7 +140,7 @@ export class EngineClient extends EventEmitter<{ status: [EngineStatus] }> {
         reject(new Error(`engine did not answer ${method} within ${this.requestTimeoutMs} ms`))
       }, this.requestTimeoutMs)
       this.pending.set(id, { resolve, reject, timer })
-      socket.write(JSON.stringify({ jsonrpc: '2.0', id, method }) + '\n')
+      socket.write(JSON.stringify({ jsonrpc: '2.0', id, method, ...(params ? { params } : {}) }) + '\n')
     })
   }
 

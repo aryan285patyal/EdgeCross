@@ -85,8 +85,24 @@ std::string make_error_response(int code, std::string_view message) {
 }
 
 void register_engine_methods(JsonRpcDispatcher& dispatcher, EngineInfo info) {
-    dispatcher.register_method("engine.status", [info = std::move(info)](const json&) {
-        return json{{"version", info.version}, {"state", "running"}};
+    if (info.fix) {
+        dispatcher.register_method("problem.fix", [fix = info.fix](const json& params) {
+            const json* action = params.is_object() && params.contains("action") ? &params["action"] : nullptr;
+            for (const FixAction known : {FixAction::try_again, FixAction::ask_other_device}) {
+                if (action != nullptr && *action == to_string(known)) {
+                    fix(known);
+                    return json::object();
+                }
+            }
+            // open-link is the settings app's job.
+            throw JsonRpcError(rpc_error::invalid_params, R"(action must be "try-again" or "ask-other-device")");
+        });
+    }
+    dispatcher.register_method("engine.status", [version = info.version, details = info.details](const json&) {
+        json status = details ? details() : json::object();
+        status["version"] = version;
+        status["state"] = "running";
+        return status;
     });
 }
 

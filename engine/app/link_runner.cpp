@@ -16,6 +16,7 @@ using namespace std::chrono_literals;
 namespace {
 
 constexpr auto retry_interval = 2s;
+constexpr auto capture_check_interval = 500ms;
 
 }  // namespace
 
@@ -40,11 +41,19 @@ void run_controller(const core::LinkConfig& config, const core::ConnectTo& peer,
     host.state_changed({});
     host.report("Connecting to " + peer.host + ", UDP port " + std::to_string(peer.port) + ".");
     auto next_attempt = std::chrono::steady_clock::now();
+    auto next_capture_check = next_attempt;
     while (!host.stop_requested()) {
-        if (const auto now = std::chrono::steady_clock::now(); !link.active() && now >= next_attempt) {
+        const auto now = std::chrono::steady_clock::now();
+        if (host.take_try_again()) next_attempt = now;
+        if (!link.active() && now >= next_attempt) {
             link.connect();
             next_attempt = now + retry_interval;
         }
+        if (platform.capture_blocked && now >= next_capture_check) {
+            controller.set_capture_blocked(platform.capture_blocked());
+            next_capture_check = now + capture_check_interval;
+        }
+        if (host.take_ask_other_device()) controller.ask_peer_to_try_again();
         if (const auto locked = host.take_lock_request()) controller.set_locked(*locked);
         controller.run_once(50ms);
     }

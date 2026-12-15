@@ -156,3 +156,59 @@ describe('EngineClient', () => {
     expect(seen.filter((status) => status.state === 'connected')).toHaveLength(1)
   })
 })
+
+describe('EngineClient and problems', () => {
+  const problem = {
+    kind: 'remote-control-denied',
+    device: 'other',
+    title: 'Ubuntu did not allow remote control',
+    details: 'Click Fix it.',
+    fix: { label: 'Ask Ubuntu again', action: 'ask-other-device' }
+  }
+
+  it('reports the link and the problem', async () => {
+    const endpoint = uniqueEndpoint()
+    await startFakeEngine(endpoint, (request) => ({
+      jsonrpc: '2.0',
+      id: request.id,
+      result: { version: '9.8.7', state: 'running', link: { phase: 'connected', peer: 'Ubuntu' }, problem }
+    }))
+    const client = makeClient(endpoint)
+    client.start()
+    expect(await waitForState(client, 'connected')).toEqual({
+      state: 'connected',
+      version: '9.8.7',
+      link: { phase: 'connected', peer: 'Ubuntu' },
+      problem
+    })
+  })
+
+  it('asks the engine to fix the problem', async () => {
+    const endpoint = uniqueEndpoint()
+    const requests: { method: string; params?: unknown }[] = []
+    await startFakeEngine(endpoint, (request) => {
+      requests.push(request as { method: string; params?: unknown })
+      return { jsonrpc: '2.0', id: request.id, result: request.method === 'problem.fix' ? {} : { version: '1' } }
+    })
+    const client = makeClient(endpoint)
+    client.start()
+    await waitForState(client, 'connected')
+    await client.fixProblem('ask-other-device')
+    expect(requests).toContainEqual(
+      expect.objectContaining({ method: 'problem.fix', params: { action: 'ask-other-device' } })
+    )
+  })
+
+  it('passes on a refused fix', async () => {
+    const endpoint = uniqueEndpoint()
+    await startFakeEngine(endpoint, (request) =>
+      request.method === 'problem.fix'
+        ? { jsonrpc: '2.0', id: request.id, error: { code: -32601, message: 'Method not found' } }
+        : { jsonrpc: '2.0', id: request.id, result: { version: '1' } }
+    )
+    const client = makeClient(endpoint)
+    client.start()
+    await waitForState(client, 'connected')
+    await expect(client.fixProblem('try-again')).rejects.toThrow('Method not found')
+  })
+})

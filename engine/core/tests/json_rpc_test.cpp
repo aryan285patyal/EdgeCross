@@ -2,12 +2,16 @@
 
 #include <gtest/gtest.h>
 
+#include <string>
+#include <vector>
+
 using edgecross::core::EngineInfo;
 using edgecross::core::JsonRpcDispatcher;
 using edgecross::core::JsonRpcError;
 using edgecross::core::make_error_response;
 using edgecross::core::register_engine_methods;
 namespace rpc_error = edgecross::core::rpc_error;
+using edgecross::core::FixAction;
 using nlohmann::json;
 
 namespace {
@@ -125,4 +129,35 @@ TEST(JsonRpc, MakeErrorResponseHasNullId) {
     EXPECT_TRUE(response["id"].is_null());
     EXPECT_EQ(response["error"]["code"], rpc_error::invalid_request);
     EXPECT_EQ(response["error"]["message"], "too big");
+}
+
+TEST(JsonRpc, EngineStatusAddsTheDetails) {
+    JsonRpcDispatcher dispatcher;
+    register_engine_methods(dispatcher, {"1.2.3", [] { return nlohmann::json{{"problem", nullptr}}; }, {}});
+    auto response = call(dispatcher, R"({"jsonrpc":"2.0","id":1,"method":"engine.status"})");
+    EXPECT_EQ(response["result"]["version"], "1.2.3");
+    EXPECT_TRUE(response["result"]["problem"].is_null());
+}
+
+TEST(JsonRpc, ProblemFixRunsTheFix) {
+    std::vector<FixAction> fixes;
+    JsonRpcDispatcher dispatcher;
+    register_engine_methods(dispatcher, {"1.2.3", {}, [&](FixAction action) { fixes.push_back(action); }});
+    auto ok = call(dispatcher,
+                   R"({"jsonrpc":"2.0","id":1,"method":"problem.fix","params":{"action":"ask-other-device"}})");
+    EXPECT_TRUE(ok["result"].is_object());
+    call(dispatcher, R"({"jsonrpc":"2.0","id":2,"method":"problem.fix","params":{"action":"try-again"}})");
+    EXPECT_EQ(fixes, (std::vector{FixAction::ask_other_device, FixAction::try_again}));
+    for (const char* bad : {R"({"action":"open-link"})", R"({})", R"([1])", R"({"action":3})"}) {
+        auto refused = call(dispatcher, std::string(R"({"jsonrpc":"2.0","id":3,"method":"problem.fix","params":)") +
+                                            bad + "}");
+        EXPECT_EQ(refused["error"]["code"], rpc_error::invalid_params) << bad;
+    }
+    EXPECT_EQ(fixes.size(), 2u);
+}
+
+TEST(JsonRpc, ProblemFixOnlyExistsWithAFix) {
+    auto response = call(engine_dispatcher(),
+                         R"({"jsonrpc":"2.0","id":1,"method":"problem.fix","params":{"action":"try-again"}})");
+    EXPECT_EQ(response["error"]["code"], rpc_error::method_not_found);
 }

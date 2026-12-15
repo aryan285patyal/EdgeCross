@@ -52,7 +52,55 @@ void Controller::on_ready(const DeviceInfo& peer) {
     link_.report_connected(peer);
     link_.send_monitors(monitors_());
     link_.send_lock(*state_.locked);
+    if (capture_blocked_) {
+        link_.send_problem(ProblemKind::capture_blocked, false);
+        state_.problem = problem_here(ProblemKind::capture_blocked, peer_name_);
+    } else {
+        state_.problem.reset();
+    }
     set_phase(LinkState::Phase::connected);
+}
+
+void Controller::ask_peer_to_try_again() {
+    if (link_.ready()) link_.send_try_again();
+}
+
+void Controller::set_capture_blocked(bool blocked) {
+    if (blocked == capture_blocked_) return;
+    capture_blocked_ = blocked;
+    if (link_.ready()) link_.send_problem(ProblemKind::capture_blocked, !blocked);
+    const bool showing = state_.problem && state_.problem->kind == ProblemKind::capture_blocked;
+    if (blocked && !state_.problem) {
+        show_problem(problem_here(ProblemKind::capture_blocked, peer_name_));
+    } else if (!blocked && showing) {
+        show_problem(std::nullopt);
+    }
+}
+
+void Controller::show_problem(std::optional<Problem> problem) {
+    state_.problem = std::move(problem);
+    state_report_(state_);
+}
+
+void Controller::on_link_problem(ProblemKind kind, const std::string& peer) {
+    show_problem(problem_here(kind, peer.empty() ? peer_name_ : peer));
+}
+
+void Controller::on_peer_problem(const v1::Problem& problem) {
+    const ProblemKind kind = from_wire(problem.kind());
+    if (problem.solved()) {
+        if (state_.problem && state_.problem->on_other_device && state_.problem->kind == kind) {
+            show_problem(std::nullopt);
+        }
+        return;
+    }
+    // Input would go nowhere. A new connection allows it again once the other
+    // device sends its monitors.
+    capture_.disallow_remote_mode();
+    sender_.reset();
+    link_.report(peer_name_ + ": " + problem_there(kind, peer_name_).title + ".");
+    state_.phase = LinkState::Phase::connected;
+    show_problem(problem_there(kind, peer_name_));
 }
 
 void Controller::set_phase(LinkState::Phase phase) {
@@ -65,6 +113,7 @@ void Controller::set_phase(LinkState::Phase phase) {
 void Controller::on_message(const v1::StreamMessage& message) {
     if (message.has_monitors()) on_peer_monitors(from_wire(message.monitors()));
     if (message.has_lock()) capture_.set_locked(message.lock().locked());
+    if (message.has_problem()) on_peer_problem(message.problem());
 }
 void Controller::on_message(const v1::DatagramMessage&) {}
 
@@ -86,6 +135,9 @@ void Controller::on_disconnected() {
     capture_.disallow_remote_mode();
     if (sender_.active()) link_.report("The connection was lost, so this device has control again.");
     sender_.reset();
+    if (state_.problem && state_.problem->on_other_device && state_.problem->kind == ProblemKind::capture_blocked) {
+        state_.problem.reset();
+    }
     set_phase(LinkState::Phase::disconnected);
 }
 

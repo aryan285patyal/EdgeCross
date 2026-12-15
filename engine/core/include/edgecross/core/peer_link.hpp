@@ -9,6 +9,7 @@
 
 #include "edgecross/core/link_session.hpp"
 #include "edgecross/core/monitor.hpp"
+#include "edgecross/core/problem.hpp"
 
 namespace edgecross::core {
 
@@ -60,6 +61,9 @@ struct LinkState {
     // Whether the pointer stays on the device it is on. Unknown on a controlled
     // device until the other one says so; versions without the lock never do.
     std::optional<bool> locked;
+    // What keeps the devices from sharing, on either of them. Stays after the
+    // connection is lost, until the next connection works.
+    std::optional<Problem> problem = {};
 
     friend bool operator==(const LinkState&, const LinkState&) = default;
 };
@@ -75,7 +79,14 @@ class DeviceLinkHandler : public LinkSessionHandler {
 public:
     // Comes once after every on_ready().
     virtual void on_disconnected() = 0;
+    // The connection ended because of a problem the user can fix. `peer` is
+    // what the other device calls itself; empty if this connection did not say.
+    virtual void on_link_problem(ProblemKind kind, const std::string& peer) = 0;
 };
+
+// The ProblemKind a Problem message names, and the other way round.
+[[nodiscard]] ProblemKind from_wire(v1::ProblemKind kind);
+[[nodiscard]] v1::ProblemKind to_wire(ProblemKind kind);
 
 // Follows a PeerLink from connection to connection and runs a LinkSession on
 // each one. Not thread-safe.
@@ -102,6 +113,8 @@ public:
     // Tells the other device about this device's monitors.
     void send_monitors(const DeviceMonitors& monitors);
     void send_lock(bool locked);
+    void send_problem(ProblemKind kind, bool solved);
+    void send_try_again();
 
 private:
     void end_session();
