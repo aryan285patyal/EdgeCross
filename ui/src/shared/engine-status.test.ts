@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest'
-import { parseDevices, parseLayout, parseLink, parseNearby, parsePairing, parseProblem } from './engine-status'
+import {
+  parseDevices,
+  parseLayout,
+  parseLink,
+  parseNearby,
+  parsePairing,
+  parseProblem,
+  parseSettings
+} from './engine-status'
 
 const problem = {
   kind: 'update-this-device',
@@ -186,5 +194,37 @@ describe('parseLayout', () => {
       editedBy: null
     })
     expect(parseLayout({ devices: [] })).toBeNull()
+  })
+})
+
+describe('parseSettings', () => {
+  const settings = {
+    controls: true,
+    deadCorner: 10,
+    lockKey: 'Scroll Lock',
+    lockKeys: ['Scroll Lock', 'Pause', 'none'],
+    devices: [
+      { name: 'Windows', here: true, hotkey: null, speed: null },
+      { name: 'Ubuntu', here: false, hotkey: 'Ctrl+Alt+2', speed: 0.5 }
+    ],
+    autostart: true,
+    limits: { deadCorner: 200, minSpeed: 0.25, maxSpeed: 4 },
+    problem: null
+  }
+
+  it('reads what settings.get sends', () => {
+    expect(parseSettings(settings)).toEqual(settings)
+  })
+
+  it('treats an unknown autostart and a broken device leniently', () => {
+    const parsed = parseSettings({ ...settings, autostart: 'maybe', devices: [{ here: true }, ...settings.devices] })
+    expect(parsed?.autostart).toBeNull()
+    expect(parsed?.devices).toHaveLength(2)
+  })
+
+  it('refuses settings without the numbers the screen needs', () => {
+    expect(parseSettings({ ...settings, deadCorner: 'wide' })).toBeNull()
+    expect(parseSettings({ ...settings, limits: {} })).toBeNull()
+    expect(parseSettings(null)).toBeNull()
   })
 })

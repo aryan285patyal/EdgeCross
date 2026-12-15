@@ -243,3 +243,68 @@ export function parseLayout(value: unknown): LayoutInfo | null {
     editedBy: typeof value.editedBy === 'string' ? value.editedBy : null
   }
 }
+
+/** A computer on the Settings screen: this one first, then the paired ones. */
+export interface SettingsDevice {
+  name: string
+  here: boolean
+  /** Jumps straight to it, such as "Ctrl+Alt+2"; null for none. */
+  hotkey: string | null
+  /** How fast the pointer moves on it, times its physical speed; null for this computer. */
+  speed: number | null
+}
+
+/** The switching and input options (docs/settings.md). */
+export interface SettingsInfo {
+  /** Whether this computer has the keyboard and mouse, so the switching options apply here. */
+  controls: boolean
+  deadCorner: number
+  lockKey: string
+  lockKeys: string[]
+  devices: SettingsDevice[]
+  /** Null if it cannot be read. */
+  autostart: boolean | null
+  limits: { deadCorner: number; minSpeed: number; maxSpeed: number }
+  /** Why link.json cannot be used; then the rest are the defaults. */
+  problem: string | null
+}
+
+export type SettingsAnswer = SettingsInfo | { error: string }
+
+/** What settings.set changes; everything is optional. */
+export interface SettingsChanges {
+  deadCorner?: number
+  lockKey?: string
+  hotkeys?: Record<string, string | null>
+  speeds?: Record<string, number>
+  autostart?: boolean
+}
+
+/** The result of settings.get, or null if it makes no sense. */
+export function parseSettings(value: unknown): SettingsInfo | null {
+  if (!isRecord(value) || !Array.isArray(value.devices) || !Array.isArray(value.lockKeys)) return null
+  if (!finite(value.deadCorner) || typeof value.lockKey !== 'string' || !isRecord(value.limits)) return null
+  const { deadCorner, minSpeed, maxSpeed } = value.limits
+  if (!finite(deadCorner) || !finite(minSpeed) || !finite(maxSpeed)) return null
+  const devices = value.devices.flatMap((entry: unknown): SettingsDevice[] => {
+    if (!isRecord(entry) || typeof entry.name !== 'string') return []
+    return [
+      {
+        name: entry.name,
+        here: entry.here === true,
+        hotkey: typeof entry.hotkey === 'string' ? entry.hotkey : null,
+        speed: finite(entry.speed) ? entry.speed : null
+      }
+    ]
+  })
+  return {
+    controls: value.controls === true,
+    deadCorner: value.deadCorner,
+    lockKey: value.lockKey,
+    lockKeys: value.lockKeys.filter((key: unknown): key is string => typeof key === 'string'),
+    devices,
+    autostart: typeof value.autostart === 'boolean' ? value.autostart : null,
+    limits: { deadCorner, minSpeed, maxSpeed },
+    problem: typeof value.problem === 'string' ? value.problem : null
+  }
+}

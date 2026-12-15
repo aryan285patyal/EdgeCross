@@ -7,6 +7,8 @@ import type {
   LayoutAnswer,
   NearbyAnswer,
   Placement,
+  SettingsAnswer,
+  SettingsChanges,
   ThisDevice
 } from '../shared/engine-status'
 import type { ThemeChoice } from '../shared/theme'
@@ -40,6 +42,8 @@ const api = {
   getLayout: (): Promise<LayoutAnswer> => ipcRenderer.invoke('layout:get'),
   /** Saves the layout here and shares it with the paired computers. */
   setLayout: (placements: Placement[]): Promise<EngineAnswer> => ipcRenderer.invoke('layout:set', placements),
+  getSettings: (): Promise<SettingsAnswer> => ipcRenderer.invoke('settings:get'),
+  setSettings: (changes: SettingsChanges): Promise<EngineAnswer> => ipcRenderer.invoke('settings:set', changes),
   /** The computers found on the network; starts looking if the engine does not yet (docs/discovery.md). */
   nearbyDevices: (): Promise<NearbyAnswer> => ipcRenderer.invoke('devices:nearby'),
   /** "win32", "linux", ...: some explanations differ. */

@@ -58,6 +58,8 @@ see [docs/testing.md](docs/testing.md).
 
 To control an Ubuntu PC from a Windows PC, pair them
 ([docs/pairing.md](docs/pairing.md)), then see [docs/link.md](docs/link.md).
+The dead corner, lock key, hotkeys and pointer speed are on the Settings screen
+([docs/settings.md](docs/settings.md)).
 When something goes wrong, both PCs say what and offer a fix: see
 [docs/problems.md](docs/problems.md).
 To check that EdgeCross can control an Ubuntu desktop, see
