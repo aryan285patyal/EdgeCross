@@ -25,12 +25,15 @@ const paired: EngineSnapshot = {
 let onFinish: ReturnType<typeof vi.fn<(screen: 'layout' | 'devices') => void>>
 let nearbyDevices: ReturnType<typeof vi.fn<() => Promise<NearbyAnswer>>>
 let fixProblem: ReturnType<typeof vi.fn<() => Promise<void>>>
+let setSettings: ReturnType<typeof vi.fn<(changes: object) => Promise<object>>>
 
 async function open(platform: string, snapshot: EngineSnapshot = waiting) {
   onFinish = vi.fn()
   nearbyDevices = vi.fn(async () => ({ devices: [] }))
   fixProblem = vi.fn(async () => {})
+  setSettings = vi.fn(async (_changes: object) => ({}))
   window.edgecross = {
+    setSettings,
     nearbyDevices,
     fixProblem,
     getThisDevice: async () => ({ name: 'desk', addresses: [] }),
@@ -97,7 +100,21 @@ describe('setup on Windows', () => {
     expect(heading()).toBe('Ready')
     expect(screen.getByText('EdgeCross is set up')).toBeTruthy()
     await click('Arrange the monitors')
+    expect(setSettings).toHaveBeenCalledWith({ autostart: true })
     expect(onFinish).toHaveBeenCalledWith('layout')
+  })
+
+  it('leaves the autostart off when the user says so', async () => {
+    const becomes = await open('win32')
+    await click('Start')
+    await click('Ask Windows now')
+    await click('Next')
+    await becomes(paired)
+    await click('Next')
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Start EdgeCross when I sign in' }))
+    await click('Close')
+    expect(setSettings).toHaveBeenCalledWith({ autostart: false })
+    expect(onFinish).toHaveBeenCalledWith('devices')
   })
 })
 

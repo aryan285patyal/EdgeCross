@@ -200,6 +200,12 @@ function Done({ snapshot, platform, onFinish }: SetupScreenProps): React.JSX.Ele
   const problem = status?.state === 'connected' ? status.problem : null
   const paired = pairedNames(snapshot)
   const [retrying, setRetrying] = useState(false)
+  const [startAtSignIn, setStartAtSignIn] = useState(true)
+  // The engine starts whenever the user signs in, unless they said otherwise.
+  const finish = async (screen: 'layout' | 'devices'): Promise<void> => {
+    if (status?.state === 'connected') await window.edgecross.setSettings({ autostart: startAtSignIn })
+    onFinish(screen)
+  }
   const retry = async (): Promise<void> => {
     setRetrying(true)
     try {
@@ -227,12 +233,16 @@ function Done({ snapshot, platform, onFinish }: SetupScreenProps): React.JSX.Ele
       ) : (
         <p>Pair with the other computer on the Pairing screen when it is ready. Then arrange the monitors.</p>
       )}
-      <p className="muted">You can run this setup again from Settings.</p>
+      <label className="setup-check">
+        <input type="checkbox" checked={startAtSignIn} onChange={(event) => setStartAtSignIn(event.target.checked)} />
+        <span>Start EdgeCross when I sign in</span>
+      </label>
+      <p className="muted">You can change this and run the setup again in Settings.</p>
       <Actions>
-        <Button variant="primary" onClick={() => onFinish('layout')}>
+        <Button variant="primary" onClick={() => void finish('layout')}>
           Arrange the monitors
         </Button>
-        <Button onClick={() => onFinish('devices')}>Close</Button>
+        <Button onClick={() => void finish('devices')}>Close</Button>
       </Actions>
     </Card>
   )

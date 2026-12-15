@@ -21,8 +21,10 @@ constexpr char program_suffix[] = "";
 
 std::optional<ProgramToStart> find_settings_app(const fs::path& engine_folder) {
     const auto program = [](fs::path path) { return path += program_suffix; };
-    if (const fs::path installed = program(engine_folder / "ui" / "edgecross-ui"); fs::exists(installed)) {
-        return ProgramToStart{installed, {}};
+    // The installers put the app next to the engine (docs/release.md); "ui" is the older layout.
+    const fs::path next_to_engine = program(engine_folder / "edgecross-ui");
+    for (const fs::path& installed : {next_to_engine, program(engine_folder / "ui" / "edgecross-ui")}) {
+        if (fs::exists(installed)) return ProgramToStart{installed, {}};
     }
     for (fs::path folder = engine_folder; folder != folder.root_path(); folder = folder.parent_path()) {
         const fs::path source = folder / "ui";

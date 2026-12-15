@@ -16,6 +16,7 @@ import { diagnosticsFile, diagnosticsFileName, type DiagnosticsAnswer } from '..
 import { deskColor, isThemeChoice } from '../shared/theme'
 import { EngineClient, EngineError } from './engine-client'
 import { defaultEndpoint } from './endpoint'
+import { installedEngine, startEngine } from './installed-engine'
 import { loadSetupDone, saveSetupDone } from './setup-store'
 import { loadTheme, saveTheme } from './theme-store'
 
@@ -272,7 +273,15 @@ function start(): void {
   ipcMain.handle('engine:get-snapshot', () => snapshot())
   ipcMain.handle('problem:fix', () => fixProblem())
   ipcMain.on('window:open-main', () => showMainWindow())
+  // An installed app starts its engine once, if the engine does not run yet.
+  let engineToStart = app.isPackaged ? installedEngine(process.execPath, process.platform) : null
   engine.on('status', () => {
+    if (engineToStart && engine.status.state === 'not-running') {
+      startEngine(engineToStart)
+      engineToStart = null
+    } else if (engine.status.state === 'connected') {
+      engineToStart = null // it was running already
+    }
     for (const window of BrowserWindow.getAllWindows()) {
       window.webContents.send('engine:snapshot', snapshot())
     }
