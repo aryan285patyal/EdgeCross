@@ -22,7 +22,8 @@ namespace fs = std::filesystem;
 
 namespace {
 
-constexpr long valid_seconds = 100L * 365 * 24 * 60 * 60;
+// In days: 100 years in seconds do not fit in a long on Windows.
+constexpr int valid_days = 100 * 365;
 
 struct FreeKey {
     void operator()(EVP_PKEY* key) const { EVP_PKEY_free(key); }
@@ -91,7 +92,8 @@ void create(const fs::path& certificate_path, const fs::path& key_path) {
     BN_free(number);
     require(asn1_serial != nullptr, "setting the serial number");
     require(X509_gmtime_adj(X509_getm_notBefore(certificate.get()), -60 * 60) != nullptr, "setting the dates");
-    require(X509_gmtime_adj(X509_getm_notAfter(certificate.get()), valid_seconds) != nullptr, "setting the dates");
+    require(X509_time_adj_ex(X509_getm_notAfter(certificate.get()), valid_days, 0, nullptr) != nullptr,
+            "setting the dates");
     X509_NAME* name = X509_get_subject_name(certificate.get());
     require(X509_NAME_add_entry_by_txt(name, "CN", MBSTRING_ASC,
                                        reinterpret_cast<const unsigned char*>("EdgeCross"), -1, -1, 0) == 1,
