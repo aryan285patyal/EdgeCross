@@ -16,4 +16,13 @@ inline std::wstring to_wide(std::string_view text) {
     return wide;
 }
 
+// And back. Unpaired surrogates become U+FFFD.
+inline std::string to_utf8(std::wstring_view wide) {
+    const int length = static_cast<int>(wide.size());
+    const int size = WideCharToMultiByte(CP_UTF8, 0, wide.data(), length, nullptr, 0, nullptr, nullptr);
+    std::string text(static_cast<std::size_t>(size), '\0');
+    WideCharToMultiByte(CP_UTF8, 0, wide.data(), length, text.data(), size, nullptr, nullptr);
+    return text;
+}
+
 }  // namespace edgecross::platform
