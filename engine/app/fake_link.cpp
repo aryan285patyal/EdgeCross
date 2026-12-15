@@ -1,6 +1,7 @@
 #include "fake_link.hpp"
 
 #include <atomic>
+#include <charconv>
 #include <chrono>
 #include <functional>
 #include <iostream>
@@ -8,6 +9,7 @@
 #include <mutex>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <utility>
 
@@ -54,7 +56,10 @@ public:
         if (line.starts_with("copy ")) {
             text = line.substr(5);
         } else if (line.starts_with("copy_large ")) {
-            text.assign(std::stoul(line.substr(11)), 'x');
+            std::size_t size = 0;
+            const std::string_view number = std::string_view(line).substr(11);
+            if (std::from_chars(number.data(), number.data() + number.size(), size).ec != std::errc()) return true;
+            text.assign(size, 'x');
         } else {
             return false;
         }
@@ -70,7 +75,8 @@ public:
     }
     core::ClipboardSnapshot read() override {
         const std::lock_guard lock(mutex_);
-        return {content_, false, content_.size() > core::max_clipboard_bytes};
+        if (content_.size() > core::max_clipboard_bytes) return {{}, false, true};
+        return {content_};
     }
     void write(const core::ClipboardContent& content) override {
         const std::string& text = content.items.front().data;
@@ -81,9 +87,10 @@ public:
 
 private:
     platform::EventPrinter& printer_;
+    // The input thread copies, and the link thread reads and writes.
     std::mutex mutex_;
-    core::ClipboardContent content_;
-    std::uint64_t count_ = 0;
+    core::ClipboardContent content_;  // under mutex_
+    std::uint64_t count_ = 0;         // under mutex_
 };
 
 // A keyboard and mouse that do what the lines of standard input say.

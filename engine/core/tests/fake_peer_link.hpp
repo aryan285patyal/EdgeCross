@@ -38,7 +38,7 @@ public:
         return true;
     }
     bool send_bulk(std::string bytes) override {
-        if (other_ == nullptr) return false;
+        if (other_ == nullptr || refuse_bulk) return false;
         other_->emit({connection_, LinkBulkBytes{std::move(bytes)}});
         return true;
     }
@@ -51,6 +51,7 @@ public:
     }
 
     std::function<void(LinkEvent)> emit;
+    bool refuse_bulk = false;  // as if the bulk stream could not be opened
     std::vector<CloseReason> closed_with;
 
 private:

@@ -115,13 +115,15 @@ private:
 }  // namespace
 
 struct WindowsClipboard::Impl {
+    // Set on the clipboard thread before the constructor returns, then only read.
     HWND window = nullptr;
     std::thread thread;
     const UINT png_format = RegisterClipboardFormatW(L"PNG");
     const UINT exclude_format = RegisterClipboardFormatW(L"ExcludeClipboardContentFromMonitorProcessing");
     const UINT history_format = RegisterClipboardFormatW(L"CanIncludeInClipboardHistory");
     // What change_count() said before the last write(); it says so again while
-    // the clipboard still holds what was written.
+    // the clipboard still holds what was written. Written on the clipboard
+    // thread, read on any.
     std::atomic<std::uint64_t> count_before_write = 0;
 
     std::mutex tasks_mutex;

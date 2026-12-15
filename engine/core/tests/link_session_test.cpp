@@ -273,3 +273,8 @@ TEST(LinkTransport, WithoutABulkStreamNothingIsSent) {
     } transport;
     EXPECT_FALSE(send_message(transport, v1::BulkMessage{}));
 }
+
+TEST_F(LinkSessionTest, LittleBulkDataMayComeBeforeTheHello) {
+    ASSERT_FALSE(session.on_bulk_bytes(clipboard_frame(max_clipboard_bytes)));
+    EXPECT_EQ(session.on_bulk_bytes(clipboard_frame(64 * 1024))->reason, CloseReason::protocol_error);
+}

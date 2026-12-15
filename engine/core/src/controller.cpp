@@ -17,6 +17,7 @@ Controller::Controller(DeviceInfo self, ControllerInbox& inbox, PeerLink& link, 
 void Controller::run_once(std::chrono::milliseconds wait) {
     for (auto event = inbox_.queue_.wait_pop(wait); event; event = inbox_.queue_.pop()) handle(*event);
     sender_.flush();
+    clipboard_.poll(link_);
     link_.close_if_events_were_lost(inbox_.queue_.dropped());
     const auto now = std::chrono::steady_clock::now();
     link_.ping_if_due(now);

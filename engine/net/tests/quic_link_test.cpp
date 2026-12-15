@@ -63,6 +63,12 @@ public:
         return std::nullopt;
     }
     bool quiet_for(std::chrono::milliseconds time) { return !events_.wait_pop(time).has_value(); }
+    // The next event, whatever it is.
+    std::optional<LinkEvent> next_event(std::chrono::milliseconds timeout = 5s) {
+        auto event = events_.wait_pop(timeout);
+        if (!event) ADD_FAILURE() << "no event";
+        return event;
+    }
 
     std::uint64_t last_connection = 0;
 
@@ -120,14 +126,22 @@ TEST_F(QuicLinkTest, CarriesBulkDataBothWaysWithoutHoldingUpMessages) {
     const std::string clipboard(10 * 1024 * 1024, 'c');
     ASSERT_TRUE(client.link.send_bulk(clipboard));
     ASSERT_TRUE(client.link.send_stream("key"));
-    // The key overtakes the clipboard, which arrives complete afterwards.
-    EXPECT_EQ(server.next<LinkStreamBytes>().value().bytes, "key");
+    // The first parts of the clipboard may leave before the key, but the key
+    // overtakes the rest, which arrives complete afterwards.
     std::string received;
-    while (received.size() < clipboard.size()) {
-        const auto part = server.next<LinkBulkBytes>(10s);
-        if (!part) break;
-        received += part->bytes;
+    std::optional<std::size_t> received_before_key;
+    while (!received_before_key || received.size() < clipboard.size()) {
+        const auto event = server.next_event(10s);
+        if (!event) break;
+        if (const auto* part = std::get_if<LinkBulkBytes>(&event->what)) {
+            received += part->bytes;
+        } else if (const auto* message = std::get_if<LinkStreamBytes>(&event->what)) {
+            EXPECT_EQ(message->bytes, "key");
+            received_before_key = received.size();
+        }
     }
+    ASSERT_TRUE(received_before_key);
+    EXPECT_LT(*received_before_key, clipboard.size());
     EXPECT_EQ(received, clipboard);
     ASSERT_TRUE(server.link.send_bulk("back"));
     EXPECT_EQ(client.next<LinkBulkBytes>().value().bytes, "back");

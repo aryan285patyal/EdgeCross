@@ -51,7 +51,7 @@ struct ClipboardSnapshot {
 };
 
 // The operating system's clipboard on this device. Called from one thread, the
-// one that runs the link; implementations make that safe for their OS.
+// one that runs the link, unless reads_on_any_thread() says otherwise.
 class Clipboard {
 public:
     virtual ~Clipboard() = default;
@@ -63,6 +63,9 @@ public:
     // What the clipboard holds now. May take a moment for large images; must
     // not wait longer than about a second for another program.
     [[nodiscard]] virtual ClipboardSnapshot read() = 0;
+    // Whether read() may run on any thread, at the same time as the other
+    // calls. Then it does not hold up the input on the thread of the link.
+    [[nodiscard]] virtual bool reads_on_any_thread() const { return false; }
 
     // Replaces the clipboard with `content`, in every shared format it has
     // (and those the OS needs to paste it, such as CF_DIB for a PNG on Windows).

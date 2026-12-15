@@ -539,7 +539,9 @@ private:
     GTestDBus* bus_ = nullptr;
 };
 
-std::vector<core::ClipboardItem> just_text(const std::string& text) { return {{std::string(core::text_mime_type), text}}; }
+std::vector<core::ClipboardItem> just_text(const std::string& text) {
+    return {{std::string(core::text_mime_type), text}};
+}
 
 bool has(const std::string& text, const std::string& part) { return text.find(part) != std::string::npos; }
 

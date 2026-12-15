@@ -3,6 +3,8 @@
 #include <gtest/gtest.h>
 
 #include <memory>
+#include <thread>
+#include <future>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -830,6 +832,66 @@ TEST_F(ClipboardTest, ADeviceWithoutAClipboardSharesNothingButStillWorks) {
     switch_device();
     EXPECT_TRUE(ubuntu_clipboard.writes.empty());
     EXPECT_TRUE(capture.switch_.remote());
+}
+
+TEST_F(ClipboardTest, ACopyThatCouldNotBeSentIsSentAtTheNextSwitch) {
+    windows_link.refuse_bulk = true;
+    windows_clipboard.copy_text("later");
+    switch_device();
+    switch_device();
+    EXPECT_TRUE(ubuntu_clipboard.writes.empty());
+    windows_link.refuse_bulk = false;
+    switch_device();
+    EXPECT_EQ(ubuntu_clipboard.writes, std::vector{text("later")});
+}
+
+TEST_F(ClipboardTest, ContentTooLargeIsNotToldAgainAfterReconnecting) {
+    windows_clipboard.copy({{}, false, true});
+    switch_device();
+    switch_device();
+    windows_link.cut();
+    run();
+    connect();
+    switch_device();
+    EXPECT_EQ(windows_notices.size(), 1u);
+}
+
+TEST_F(ClipboardTest, AClipboardThatCanBeReadAnywhereIsReadWithoutHoldingUpTheInput) {
+    windows_clipboard.any_thread = true;
+    std::promise<void> may_read;
+    std::shared_future<void> gate = may_read.get_future().share();
+    windows_clipboard.before_read = [gate] { gate.wait(); };
+    windows_clipboard.copy_text("slow");
+    switch_device();
+    // The input arrives while the clipboard is still being read.
+    capture.switch_.on_key(hid::a, true);
+    run();
+    EXPECT_EQ(sink.calls.back(), "key 0x04 down");
+    EXPECT_TRUE(ubuntu_clipboard.writes.empty());
+    may_read.set_value();
+    for (int i = 0; i < 200 && ubuntu_clipboard.writes.empty(); ++i) {
+        std::this_thread::sleep_for(5ms);
+        run();
+    }
+    EXPECT_EQ(ubuntu_clipboard.writes, std::vector{text("slow")});
+}
+
+TEST_F(ClipboardTest, AReadThatIsOvertakenByTheOtherDevicesClipboardIsDropped) {
+    windows_clipboard.any_thread = true;
+    std::promise<void> may_read;
+    std::shared_future<void> gate = may_read.get_future().share();
+    windows_clipboard.before_read = [gate] { gate.wait(); };
+    windows_clipboard.copy_text("old");
+    switch_device();
+    ubuntu_clipboard.copy_text("new");
+    switch_device();  // back: Ubuntu's copy arrives while the old one is read
+    may_read.set_value();
+    for (int i = 0; i < 20; ++i) {
+        std::this_thread::sleep_for(5ms);
+        run();
+    }
+    EXPECT_TRUE(ubuntu_clipboard.writes.empty());
+    EXPECT_EQ(windows_clipboard.writes, std::vector{text("new")});
 }
 
 TEST(ClipboardSync, TakesOnlyTheSharedFormatsOnceEach) {

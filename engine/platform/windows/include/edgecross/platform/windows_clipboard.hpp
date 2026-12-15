@@ -29,6 +29,8 @@ public:
 
     [[nodiscard]] std::uint64_t change_count() override;
     [[nodiscard]] core::ClipboardSnapshot read() override;
+    // Every call hands its clipboard work to the thread of the window.
+    [[nodiscard]] bool reads_on_any_thread() const override { return true; }
     void write(const core::ClipboardContent& content) override;
 
 private:

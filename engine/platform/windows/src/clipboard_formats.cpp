@@ -201,8 +201,9 @@ std::optional<BgraImage> image_from_dib(std::string_view dib) {
             if (bits != 16 && bits != 32) return std::nullopt;
             const std::size_t count = header.biCompression == bi_alphabitfields ? 4 : 3;
             if (header.biSize > sizeof(BITMAPINFOHEADER)) {  // newer headers hold the masks themselves
-                for (std::size_t i = 0; i < 4 && 40 + 4 * (i + 1) <= header.biSize; ++i) {
-                    masks[i] = load<std::uint32_t>(dib, 40 + 4 * i);
+                constexpr std::size_t masks_at = sizeof(BITMAPINFOHEADER);
+                for (std::size_t i = 0; i < 4 && masks_at + 4 * (i + 1) <= header.biSize; ++i) {
+                    masks[i] = load<std::uint32_t>(dib, masks_at + 4 * i);
                 }
             } else {
                 if (dib.size() < offset + 4 * count) return std::nullopt;
@@ -224,8 +225,8 @@ std::optional<BgraImage> image_from_dib(std::string_view dib) {
     const std::uint64_t image_bytes = stride * rows;
     // Some programs repeat the masks after a newer header.
     if (header.biCompression == BI_BITFIELDS && header.biSize > sizeof(BITMAPINFOHEADER) &&
-        dib.size() == offset + 12 + image_bytes) {
-        offset += 12;
+        dib.size() == offset + 3 * sizeof(std::uint32_t) + image_bytes) {
+        offset += 3 * sizeof(std::uint32_t);
     }
     if (dib.size() - offset < image_bytes) return std::nullopt;
 

@@ -116,6 +116,7 @@ private:
     FrameDecoder decoder_{max_message_size};
     FrameDecoder bulk_decoder_{max_bulk_message_size};
     std::vector<v1::BulkMessage> early_bulk_;  // before the Hello
+    std::size_t early_bulk_bytes_ = 0;
     State state_ = State::waiting_for_hello;
 };
 

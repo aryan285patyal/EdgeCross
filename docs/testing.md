@@ -87,6 +87,8 @@ reads from its standard input:
 | `button <name> down` or `up` | `left`, `right`, `middle`, `back` or `forward` |
 | `move_by <dx> <dy>` | Mouse movement in pixels. The cursor starts in the middle of the screen |
 | `scroll <dx> <dy>` | Wheel movement in 1/120ths of a click |
+| `copy <text>` | Copies the text (both PCs read this one) |
+| `copy_large <bytes>` | Copies that many bytes of text (both PCs) |
 
 Both print what happens as `fake <microseconds> <what>`. All programs on one
 computer use the same clock for this, so the times of two engines can be
@@ -100,9 +102,11 @@ compared.
 | `control remote`, `control local` | the connecting PC, when control switches |
 | `error <text>` | the connecting PC, for a line it does not understand |
 | `<event>` | the listening PC, for every event it receives. Exact positions are `move_to <x> <y>` |
+| `clipboard <text>` | either PC, when the other one's clipboard arrives; over 100 bytes as `<n> bytes` |
 
 Both engines stop when their standard input ends. Events still under way at that
 moment may not arrive, so wait for the last one first.
 
-A listening engine with fake input prints **every key it receives**. Never
-connect one to a PC on which you type anything private.
+A listening engine with fake input prints **every key it receives**, and both
+print **what arrives on the clipboard**. Never connect one to a PC on which you
+type or copy anything private.

@@ -13,6 +13,7 @@ Controlled::Controlled(DeviceInfo self, ControlledInbox& inbox, PeerLink& link, 
 
 void Controlled::run_once(std::chrono::milliseconds wait) {
     for (auto event = inbox_.wait_pop(wait); event; event = inbox_.pop()) link_.handle(*event);
+    clipboard_.poll(link_);
     link_.close_if_events_were_lost(inbox_.dropped());
     const auto now = std::chrono::steady_clock::now();
     link_.ping_if_due(now);

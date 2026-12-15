@@ -80,7 +80,11 @@ std::optional<LinkError> LinkSession::on_bulk_bytes(std::string_view bytes) {
         if (message.message_case() == v1::BulkMessage::MESSAGE_NOT_SET) continue;  // added after this version
         if (state_ == State::ready) {
             handler_.on_message(message);
+        } else if (early_bulk_bytes_ + frame.size() > max_bulk_message_size) {
+            // Only a little can overtake the Hello; more is no peer of ours.
+            return fail(CloseReason::protocol_error, "the other device sent too much data before saying hello");
         } else {
+            early_bulk_bytes_ += frame.size();
             early_bulk_.push_back(std::move(message));
         }
     }

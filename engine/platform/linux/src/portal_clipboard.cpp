@@ -12,6 +12,9 @@
 #include <algorithm>
 #include <array>
 #include <cerrno>
+#include <optional>
+#include <string>
+#include <thread>
 #include <utility>
 
 #include "portal_session.hpp"
@@ -257,26 +260,34 @@ std::optional<std::string> PortalClipboard::read_type(std::string_view mime_type
 void PortalClipboard::transfer(std::string_view mime_type, guint32 serial) {
     const std::string_view shared_type = is_text_type(mime_type) ? core::text_mime_type : mime_type;
     const auto item = std::ranges::find(written_.items, shared_type, &core::ClipboardItem::mime_type);
-    bool done = false;
-    if (item != written_.items.end()) {
-        GError* error = nullptr;
-        GUnixFDList* fds = nullptr;
-        const GLibPtr<GVariant> reply(g_dbus_connection_call_with_unix_fd_list_sync(
-            session_.connection(), portal::name, portal::path, portal::clipboard, "SelectionWrite",
-            g_variant_new("(ou)", session_.handle().c_str(), serial), G_VARIANT_TYPE("(h)"), G_DBUS_CALL_FLAGS_NONE,
-            call_timeout_ms, nullptr, &fds, nullptr, &error));
-        g_clear_error(&error);
-        const int fd = returned_fd(reply.get(), fds);
-        if (fds != nullptr) g_object_unref(fds);
-        if (fd >= 0) {
-            make_nonblocking(fd);
-            done = write_all(fd, item->data, Clock::now() + write_timeout);
-            ::close(fd);
+    std::optional<std::string> data;
+    if (item != written_.items.end()) data = item->data;
+    // On a thread of its own: a large paste must not hold up the input that
+    // this thread injects. GDBus connections may be used from any thread.
+    std::thread([connection = GLibPtr<GDBusConnection>(G_DBUS_CONNECTION(g_object_ref(session_.connection()))),
+                 handle = session_.handle(), serial, data = std::move(data)] {
+        bool done = false;
+        if (data) {
+            GError* error = nullptr;
+            GUnixFDList* fds = nullptr;
+            const GLibPtr<GVariant> reply(g_dbus_connection_call_with_unix_fd_list_sync(
+                connection.get(), portal::name, portal::path, portal::clipboard, "SelectionWrite",
+                g_variant_new("(ou)", handle.c_str(), serial), G_VARIANT_TYPE("(h)"), G_DBUS_CALL_FLAGS_NONE,
+                call_timeout_ms, nullptr, &fds, nullptr, &error));
+            g_clear_error(&error);
+            const int fd = returned_fd(reply.get(), fds);
+            if (fds != nullptr) g_object_unref(fds);
+            if (fd >= 0) {
+                make_nonblocking(fd);
+                done = write_all(fd, *data, Clock::now() + write_timeout);
+                ::close(fd);
+            }
         }
-    }
-    g_dbus_connection_call(session_.connection(), portal::name, portal::path, portal::clipboard, "SelectionWriteDone",
-                           g_variant_new("(oub)", session_.handle().c_str(), serial, done), nullptr,
-                           G_DBUS_CALL_FLAGS_NONE, -1, nullptr, nullptr, nullptr);
+        g_dbus_connection_call(connection.get(), portal::name, portal::path, portal::clipboard, "SelectionWriteDone",
+                               g_variant_new("(oub)", handle.c_str(), serial, done), nullptr, G_DBUS_CALL_FLAGS_NONE,
+                               -1, nullptr, nullptr, nullptr);
+        g_dbus_connection_flush_sync(connection.get(), nullptr, nullptr);
+    }).detach();
 }
 
 void PortalClipboard::on_owner_changed(GDBusConnection*, const gchar*, const gchar*, const gchar*, const gchar*,

@@ -33,7 +33,9 @@ constexpr auto portal_setup_timeout = 30s;
 // For method calls that answer at once (the user's answer comes as a signal).
 constexpr auto call_timeout = 10s;
 
-constexpr guint32 keyboard_and_pointer = 1 | 2;
+constexpr guint32 keyboard_device = 1;
+constexpr guint32 pointer_device = 2;
+constexpr guint32 keyboard_and_pointer = keyboard_device | pointer_device;
 constexpr guint32 monitor_sources = 1;
 constexpr guint32 hidden_cursor = 1;
 constexpr guint32 persist_until_revoked = 2;
@@ -143,7 +145,7 @@ guint PortalSession::subscribe(const char* interface, const char* signal, const 
 
 bool PortalSession::create(const RestoreTokenFile& tokens, const ConnectOptions& options, InjectorReport& report) {
     const auto deadline = Clock::now() + portal_setup_timeout;
-    // Turns a failed step into the error libportal gave for it.
+    // Turns a failed step into the error PortalInjector has always given for it.
     const auto check = [&](const Reply& reply) {
         switch (reply.outcome) {
             case Reply::Outcome::answered:
@@ -266,8 +268,8 @@ bool PortalSession::start(const RestoreTokenFile& tokens, const ConnectOptions& 
     report.token_saved = token != nullptr;
     guint32 granted = 0;
     g_variant_lookup(results, "devices", "u", &granted);
-    report.granted_keyboard = (granted & 1) != 0;
-    report.granted_pointer = (granted & 2) != 0;
+    report.granted_keyboard = (granted & keyboard_device) != 0;
+    report.granted_pointer = (granted & pointer_device) != 0;
     gboolean clipboard_enabled = FALSE;
     g_variant_lookup(results, "clipboard_enabled", "b", &clipboard_enabled);
     if (!clipboard_enabled) clipboard_.reset();

@@ -11,6 +11,7 @@
 #include <thread>
 #include <utility>
 
+#include "edgecross/core/log.hpp"
 #include "edgecross/version.hpp"
 
 #ifdef _WIN32
@@ -69,7 +70,8 @@ void run_link(const core::LinkConfig& config, const LinkHost& host) {
         clipboard = std::make_unique<platform::WindowsClipboard>();
         parts.clipboard = clipboard.get();
     } catch (const std::system_error& error) {
-        host.report(std::string("The clipboard cannot be shared: ") + error.what() + ".");
+        core::log_info(std::string("cannot open the clipboard: ") + error.what());
+        host.report("The clipboard cannot be shared on this PC.");
     }
     run_controller(config, *peer, parts, host);
 }
