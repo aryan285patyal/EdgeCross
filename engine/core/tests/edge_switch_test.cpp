@@ -243,6 +243,48 @@ TEST_F(EdgeSwitchTest, WithoutAMonitorOfTheOtherMachineControlComesBack) {
     EXPECT_FALSE(sw.remote());
 }
 
+TEST_F(EdgeSwitchTest, TheSpeedOnTheOtherMachineCanBeChanged) {
+    push_right();
+    move(10, 0);
+    SwitchOptions faster;
+    faster.remote_speed = 2;
+    sw.set_options(faster);
+    const PositionEvent before = last_position();
+    move(100, 0);  // 10 mm here, 20 mm there
+    EXPECT_NEAR(last_position().x - before.x, 80, 0.01);  // 4 pixels per mm
+    EXPECT_TRUE(sw.remote());
+}
+
+TEST_F(EdgeSwitchTest, TheLockKeyCanBeAnotherOrNone) {
+    SwitchOptions pause;
+    pause.lock_key = hid::pause;
+    sw.set_options(pause);
+    EXPECT_EQ(sw.on_key(hid::scroll_lock, true), pass);  // an ordinary key now
+    sw.on_key(hid::scroll_lock, false);
+    EXPECT_FALSE(sw.locked());
+    sw.on_key(hid::pause, true);
+    sw.on_key(hid::pause, false);
+    EXPECT_TRUE(sw.locked());
+    EXPECT_EQ(push_right(), pass);
+
+    SwitchOptions none;
+    none.lock_key = std::nullopt;
+    sw.set_options(none);
+    sw.on_key(hid::pause, true);
+    sw.on_key(hid::pause, false);
+    EXPECT_TRUE(sw.locked());  // only the tray menu unlocks now
+    sw.set_locked(false);
+    EXPECT_EQ(push_right(), suppress);
+}
+
+TEST_F(EdgeSwitchTest, NewDeadCornersApplyAtOnce) {
+    SwitchOptions wide;
+    wide.dead_corner = 200;
+    sw.set_options(wide);
+    EXPECT_EQ(sw.on_motion({2999, 150}, {3020, 150}), pass);
+    EXPECT_FALSE(sw.remote());
+}
+
 TEST_F(EdgeSwitchTest, HotkeysCanFollowEachOtherWithoutReleasingTheModifiers) {
     sw.on_key(hid::left_ctrl, true);
     sw.on_key(hid::left_alt, true);

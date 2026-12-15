@@ -46,6 +46,14 @@ void Controller::tell_about(const std::string& device, const MonitorChanges& cha
     notice_report_(notice);
 }
 
+void Controller::set_switching(SwitchOptions options, std::map<std::string, double> speeds) {
+    switching_ = std::move(options);
+    speeds_ = std::move(speeds);
+    const auto speed = speeds_.find(peer_name_);
+    switching_.remote_speed = speed == speeds_.end() ? 1 : speed->second;
+    capture_.set_options(switching_);
+}
+
 void Controller::stop(CloseReason reason) {
     capture_.disallow_remote_mode();
     link_.close(reason, "");
@@ -75,6 +83,7 @@ void Controller::handle(const ControllerInbox::Event& event) {
 
 void Controller::on_ready(const DeviceInfo& peer) {
     peer_name_ = display_name(peer);
+    if (!speeds_.empty()) set_switching(switching_, speeds_);  // the speed of this device
     link_.report_connected(peer);
     ours_ = monitors_();
     monitor_check_.restart(std::chrono::steady_clock::now());

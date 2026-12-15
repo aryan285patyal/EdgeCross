@@ -242,10 +242,25 @@ describe('EngineClient and pairing', () => {
           return { jsonrpc: '2.0', id: request.id, result: { devices: [], placements: [], editedAt: null } }
         case 'layout.set':
           return { jsonrpc: '2.0', id: request.id, error: { code: -32602, message: 'DP-1 of Ubuntu is placed twice.' } }
+        case 'settings.get':
+          return { jsonrpc: '2.0', id: request.id, result: settingsResult }
+        case 'settings.set':
+          return { jsonrpc: '2.0', id: request.id, error: { code: -32602, message: 'The speed for Ubuntu is 9.' } }
         default:
           return { jsonrpc: '2.0', id: request.id, result: {} }
       }
     }
+  }
+
+  const settingsResult = {
+    controls: true,
+    deadCorner: 10,
+    lockKey: 'Pause',
+    lockKeys: ['Scroll Lock', 'Pause', 'none'],
+    devices: [{ name: 'Ubuntu', here: false, hotkey: 'Ctrl+Alt+2', speed: 1.5 }],
+    autostart: false,
+    limits: { deadCorner: 200, minSpeed: 0.25, maxSpeed: 4 },
+    problem: null
   }
 
   it('reports the pairing and the paired devices', async () => {
@@ -300,6 +315,19 @@ describe('EngineClient and pairing', () => {
     const placements = [{ device: 'Ubuntu', monitor: 'DP-1', x: 600, y: 0 }]
     await expect(client.setLayout(placements)).rejects.toThrow(/^DP-1 of Ubuntu is placed twice\.$/)
     expect(requests).toContainEqual(expect.objectContaining({ method: 'layout.set', params: { placements } }))
+  })
+
+  it('reads the settings and passes on why the engine refuses a change', async () => {
+    const endpoint = uniqueEndpoint()
+    const requests: { method: string; params?: unknown }[] = []
+    await startFakeEngine(endpoint, pairingEngine(requests, { state: 'idle' }))
+    const client = makeClient(endpoint)
+    client.start()
+    await waitForState(client, 'connected')
+    expect(await client.getSettings()).toEqual(settingsResult)
+    const changes = { speeds: { Ubuntu: 9 } }
+    await expect(client.setSettings(changes)).rejects.toThrow(/^The speed for Ubuntu is 9\.$/)
+    expect(requests).toContainEqual(expect.objectContaining({ method: 'settings.set', params: changes }))
   })
 
   it('passes on what the engine says is wrong, as it says it', async () => {

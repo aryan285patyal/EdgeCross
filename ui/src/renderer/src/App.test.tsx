@@ -38,6 +38,17 @@ function fakeApi(snapshot: EngineSnapshot, theme: ThemeChoice) {
       nearbyDevices: vi.fn(async () => ({ devices: [] })),
       getLayout: vi.fn(async () => ({ devices: [], placements: [], editedAt: null, editedBy: null })),
       setLayout: vi.fn(async () => ({})),
+      getSettings: vi.fn(async () => ({
+        controls: false,
+        deadCorner: 0,
+        lockKey: 'Scroll Lock',
+        lockKeys: ['Scroll Lock', 'Pause', 'none'],
+        devices: [],
+        autostart: true,
+        limits: { deadCorner: 200, minSpeed: 0.25, maxSpeed: 4 },
+        problem: null
+      })),
+      setSettings: vi.fn(async () => ({})),
       platform: 'linux',
       onShowScreen: vi.fn((listener: typeof onShowScreen) => {
         onShowScreen = listener

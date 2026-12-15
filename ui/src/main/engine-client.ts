@@ -11,11 +11,14 @@ import {
   parseNearby,
   parsePairing,
   parseProblem,
+  parseSettings,
   type EngineStatus,
   type FixAction,
   type LayoutInfo,
   type NearbyAnswer,
-  type Placement
+  type Placement,
+  type SettingsChanges,
+  type SettingsInfo
 } from '../shared/engine-status'
 import { LineDecoder } from './line-decoder'
 
@@ -198,6 +201,17 @@ export class EngineClient extends EventEmitter<{ status: [EngineStatus] }> {
   /** Saves and shares the layout. Throws EngineError with a sentence for the user, such as for overlaps. */
   setLayout(placements: Placement[]): Promise<void> {
     return this.act('layout.set', { placements })
+  }
+
+  /** The switching and input options (docs/settings.md). */
+  async getSettings(): Promise<SettingsInfo> {
+    const settings = parseSettings(await this.request('settings.get'))
+    if (!settings) throw new EngineError('The engine sent settings that make no sense.')
+    return settings
+  }
+  /** Saves and applies them at once. Throws EngineError with a sentence for the user. */
+  setSettings(changes: SettingsChanges): Promise<void> {
+    return this.act('settings.set', changes)
   }
 
   /** The computers discovery found (docs/discovery.md). Starts discovery in the engine if needed. */

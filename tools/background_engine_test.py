@@ -177,6 +177,31 @@ class BackgroundEngineTest(unittest.TestCase):
         self.assertEqual(on_disk["monitors"], placements)
         self.assertEqual(self.call("layout.set", {"placements": "everywhere"})["error"]["code"], -32602)
 
+    def test_saves_the_settings_screen_into_link_json(self):
+        self.settings.mkdir(parents=True, exist_ok=True)
+        self.link_file.write_text(json.dumps({"device_name": "Desk"}), encoding="utf-8")
+        self.pair_with_a_device("Ubuntu", "AQID")
+        self.start()
+        settings = self.call("settings.get")["result"]
+        self.assertEqual(settings["deadCorner"], 20)
+        self.assertEqual([device["name"] for device in settings["devices"]], ["Desk", "Ubuntu"])
+
+        changes = {"deadCorner": 40, "lockKey": "Pause", "speeds": {"Ubuntu": 1.5}}
+        if not ON_WINDOWS:  # there it would change the real registry; here XDG_CONFIG_HOME is the test's
+            changes["autostart"] = True
+        self.assertEqual(self.call("settings.set", changes)["result"], {})
+        on_disk = json.loads(self.link_file.read_text(encoding="utf-8"))
+        self.assertEqual(on_disk, {"device_name": "Desk", "dead_corner": 40, "lock_key": "Pause",
+                                   "speed": {"Ubuntu": 1.5}})
+        settings = self.call("settings.get")["result"]
+        self.assertEqual(settings["devices"][1]["speed"], 1.5)
+        if not ON_WINDOWS:
+            self.assertTrue(settings["autostart"])
+            self.assertTrue((self.folder / "autostart" / "edgecross-engine.desktop").exists())
+        refused = self.call("settings.set", {"hotkeys": {"Ubuntu": "Ctrl+Alt+F12"}})["error"]
+        self.assertEqual(refused["code"], -32602)
+        self.assertIn("F12", refused["message"])
+
     def test_rejects_a_code_that_is_not_six_digits(self):
         self.start()
         answer = self.call("pairing.enterCode", {"address": "192.0.2.1", "code": "12345"})

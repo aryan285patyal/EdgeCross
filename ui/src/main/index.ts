@@ -7,7 +7,9 @@ import {
   type EngineSnapshot,
   type LayoutAnswer,
   type NearbyAnswer,
-  type Placement
+  type Placement,
+  type SettingsAnswer,
+  type SettingsChanges
 } from '../shared/engine-status'
 import { deskColor, isThemeChoice } from '../shared/theme'
 import { EngineClient, EngineError } from './engine-client'
@@ -169,6 +171,21 @@ function handlePairing(): void {
   ipcMain.handle('layout:set', (_event, placements: unknown) =>
     answer(() => engine.setLayout(Array.isArray(placements) ? (placements as Placement[]) : []))
   )
+  ipcMain.handle('settings:get', async (): Promise<SettingsAnswer> => {
+    try {
+      return await engine.getSettings()
+    } catch (error) {
+      // Engines from before the Settings screen do not know the method.
+      if (error instanceof EngineError) {
+        return { error: 'This engine has no settings yet. Update EdgeCross on this computer.' }
+      }
+      return { error: 'The engine did not answer. Check that it runs.' }
+    }
+  })
+  ipcMain.handle('settings:set', (_event, changes: unknown) => {
+    const asked = typeof changes === 'object' && changes !== null ? (changes as SettingsChanges) : {}
+    return answer(() => engine.setSettings(asked))
+  })
   ipcMain.handle('devices:nearby', async (): Promise<NearbyAnswer> => {
     try {
       return await engine.nearbyDevices()

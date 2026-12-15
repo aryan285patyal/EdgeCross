@@ -22,8 +22,10 @@
 
 #include "edgecross/core/layout_api.hpp"
 #include "edgecross/core/pairing_api.hpp"
+#include "edgecross/core/settings_api.hpp"
 #include "edgecross/core/tray.hpp"
 #include "edgecross/net/identity.hpp"
+#include "edgecross/platform/autostart.hpp"
 #include "edgecross/platform/monitors.hpp"
 #include "edgecross/platform/paths.hpp"
 #include "edgecross/platform/tray.hpp"
@@ -36,6 +38,7 @@
 #include "pairing_runner.hpp"
 #include "real_link.hpp"
 #include "settings_app.hpp"
+#include "settings_file.hpp"
 #include "stop_request.hpp"
 
 namespace edgecross::app {
@@ -227,10 +230,11 @@ private:
 class BackgroundLink {
 public:
     BackgroundLink(fs::path folder, PairedStore& store, const StopRequest& stop, ShownStatus& status,
-                   LinkRequests& requests, ConnectedDevice& connected, LayoutStore& layouts)
+                   LinkRequests& requests, ConnectedDevice& connected, LayoutStore& layouts, SettingsFile& settings)
         : folder_(std::move(folder)),
           store_(store),
           layouts_(layouts),
+          settings_(settings),
           stop_(stop),
           status_(status),
           requests_(requests),
@@ -324,6 +328,17 @@ private:
                 return layout.edited() ? std::optional(std::move(layout)) : std::nullopt;
             };
             host.notice = [this](const core::Notice& notice) { status_.inform(notice); };
+            host.take_settings = [this, seen = settings_.generation()]() mutable {
+                const std::uint64_t now = settings_.generation();
+                if (now == seen) return std::optional<core::LinkConfig>();
+                seen = now;
+                try {
+                    return std::optional(load_settings(folder_));
+                } catch (const std::exception& error) {
+                    report_(error.what());
+                    return std::optional<core::LinkConfig>();
+                }
+            };
             // Tell the connected device when it was removed here, so it removes this one too.
             host.stop_reason = [this] {
                 const auto peer = connected_.certificate();
@@ -366,6 +381,7 @@ private:
     const fs::path folder_;
     PairedStore& store_;
     LayoutStore& layouts_;
+    SettingsFile& settings_;
     const StopRequest& stop_;
     ShownStatus& status_;
     LinkRequests& requests_;
@@ -384,7 +400,8 @@ void open_settings(ShownStatus& status, SettingsPage page) {
 }
 
 void run_link_and_tray(const fs::path& folder, PairedStore& store, StopRequest& stop, ShownStatus& status,
-                       LinkRequests& requests, ConnectedDevice& connected, LayoutStore& layouts) {
+                       LinkRequests& requests, ConnectedDevice& connected, LayoutStore& layouts,
+                       SettingsFile& settings) {
     std::promise<void> link_stopped;
 
     const auto on_action = [&](core::TrayAction action) {
@@ -407,7 +424,7 @@ void run_link_and_tray(const fs::path& folder, PairedStore& store, StopRequest& 
 
     const std::unique_ptr<core::Tray> tray = start_tray(on_action, on_session_end);  // destroyed first
     status.show_on(tray.get());
-    BackgroundLink(folder, store, stop, status, requests, connected, layouts).run();
+    BackgroundLink(folder, store, stop, status, requests, connected, layouts, settings).run();
     link_stopped.set_value();
 }
 
@@ -557,6 +574,51 @@ core::LayoutApi layout_api(const fs::path& folder, PairedStore& store, Connected
     return api;
 }
 
+// What the Settings screen shows and saves (docs/settings.md).
+core::SettingsApi settings_api(const fs::path& folder, PairedStore& store, SettingsFile& settings) {
+    core::SettingsApi api;
+    api.view = [folder, &store, &settings] {
+        core::SettingsView view;
+        try {
+            view.file = settings.read();
+        } catch (const std::runtime_error& error) {
+            view.problem = error.what();  // shown with the defaults; saving refuses to replace it
+        }
+        try {
+            view.this_device = load_settings(folder).device_name;
+        } catch (const std::exception&) {
+            view.this_device = platform::device_name();
+        }
+        for (const core::PairedDevice& device : store.devices()) view.other_devices.push_back(device.name);
+        try {
+            view.autostart = platform::Autostart().enabled();
+        } catch (const std::exception&) {
+            // unknown
+        }
+#ifdef _WIN32
+        view.controls = true;  // only Windows has the keyboard and mouse for now
+#endif
+        return view;
+    };
+    api.save = [&settings](const nlohmann::json& file) {
+        (void)settings.read();  // refuses to replace a file that is not JSON
+        settings.write(file);
+    };
+    api.set_autostart = [](bool on) {
+        try {
+            const platform::Autostart autostart;
+            if (on) {
+                autostart.enable(platform::executable_path());
+            } else {
+                autostart.disable();
+            }
+        } catch (const std::exception& error) {
+            throw std::runtime_error(std::string("Cannot change the autostart: ") + error.what());
+        }
+    };
+    return api;
+}
+
 }  // namespace
 
 int run_background_engine(const BackgroundOptions& options) {
@@ -569,12 +631,14 @@ int run_background_engine(const BackgroundOptions& options) {
     ConnectedDevice connected;
     std::unique_ptr<EngineDiscovery> discovery;
     std::unique_ptr<LayoutStore> layouts;
+    std::unique_ptr<SettingsFile> settings;
     std::function<void(core::JsonRpcDispatcher&)> more_methods;
     if (!options.api_only) {  // there is no link then
         store = std::make_unique<PairedStore>(options.settings_folder / "paired.json");
         discovery = std::make_unique<EngineDiscovery>(options.settings_folder, *store, connected);
         layouts = std::make_unique<LayoutStore>(options.settings_folder / "layout.json");
         if (!layouts->problem().empty()) print_line(layouts->problem());
+        settings = std::make_unique<SettingsFile>(options.settings_folder / "link.json");
         pairing = std::make_unique<Pairing>([folder = options.settings_folder] { return pairing_setup(folder); },
                                             *store,
                                             [&status](const PairingState& state) { status.set_pairing(state); });
@@ -586,6 +650,7 @@ int run_background_engine(const BackgroundOptions& options) {
         more_methods = [&](core::JsonRpcDispatcher& dispatcher) {
             core::register_pairing_methods(dispatcher, pairing_api(*pairing, *store, connected, *discovery));
             core::register_layout_methods(dispatcher, layout_api(options.settings_folder, *store, connected, *layouts));
+            core::register_settings_methods(dispatcher, settings_api(options.settings_folder, *store, *settings));
         };
     }
     const LocalApi api(options.endpoint, stop, std::move(info), more_methods);
@@ -594,7 +659,7 @@ int run_background_engine(const BackgroundOptions& options) {
     if (options.api_only) {
         while (!stop.requested()) std::this_thread::sleep_for(50ms);
     } else {
-        run_link_and_tray(options.settings_folder, *store, stop, status, requests, connected, *layouts);
+        run_link_and_tray(options.settings_folder, *store, stop, status, requests, connected, *layouts, *settings);
         pairing->cancel();
     }
     print_line("EdgeCross engine stopped");

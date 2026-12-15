@@ -78,9 +78,11 @@ monitor directly to the right of the laptop, 100 mm higher:
   letter, a digit or F1 to F24. Each needs its own last key, and F12 is taken:
   Ctrl+Alt+F12 always works.
 
-Restart the engine after changing the file. If something does not fit, it says
-what when the PCs connect, and the hotkeys still work. `dead_corner` and
-`hotkeys` also apply to a layout made on the Layout screen.
+Restart the engine after changing the file by hand. If something does not fit,
+it says what when the PCs connect, and the hotkeys still work. `dead_corner` and
+`hotkeys` also apply to a layout made on the Layout screen. The Settings screen
+changes `dead_corner`, `hotkeys`, the lock key and the pointer speed without a
+restart ([settings.md](settings.md)).
 
 ### What to check
 

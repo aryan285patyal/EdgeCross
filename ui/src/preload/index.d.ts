@@ -4,6 +4,8 @@ import type {
   LayoutAnswer,
   NearbyAnswer,
   Placement,
+  SettingsAnswer,
+  SettingsChanges,
   ThisDevice
 } from '../shared/engine-status'
 import type { ThemeChoice } from '../shared/theme'
@@ -19,6 +21,8 @@ export interface EdgeCrossApi {
   removeDevice(id: string): Promise<EngineAnswer>
   getLayout(): Promise<LayoutAnswer>
   setLayout(placements: Placement[]): Promise<EngineAnswer>
+  getSettings(): Promise<SettingsAnswer>
+  setSettings(changes: SettingsChanges): Promise<EngineAnswer>
   nearbyDevices(): Promise<NearbyAnswer>
   readonly platform: string
   getThisDevice(): Promise<ThisDevice>

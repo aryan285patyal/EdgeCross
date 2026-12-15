@@ -1,6 +1,7 @@
 #include "edgecross/core/link_config.hpp"
 
 #include <charconv>
+#include <sstream>
 #include <nlohmann/json.hpp>
 #include <stdexcept>
 
@@ -119,6 +120,34 @@ void parse_layout(const json& layout, LinkConfig& result) {
     }
 }
 
+std::string format_number(double value) {
+    std::ostringstream text;
+    text << value;
+    return text.str();
+}
+
+// "dead_corner", "lock_key" and "speed" at the top, as the Settings screen writes them.
+void parse_switching(const json& config, LinkConfig& result) {
+    if (config.contains("dead_corner")) {
+        const double corner = number_field(config, "dead_corner", "the file");
+        if (corner < 0 || corner > max_dead_corner) {
+            throw std::invalid_argument("\"dead_corner\" must be from 0 to " + format_number(max_dead_corner) +
+                                        " pixels");
+        }
+        result.switching.dead_corner = corner;
+    }
+    if (config.contains("lock_key")) result.switching.lock_key = parse_lock_key(text_field(config, "lock_key"));
+    if (config.contains("speed")) {
+        for (const auto& [device, speed] : object_field(config, "speed").items()) {
+            if (!speed.is_number() || speed.get<double>() < min_speed || speed.get<double>() > max_speed) {
+                throw std::invalid_argument("the speed for " + device + " must be a number from " +
+                                            format_number(min_speed) + " to " + format_number(max_speed));
+            }
+            result.speeds[device] = speed.get<double>();
+        }
+    }
+}
+
 // {"<device name>": "Ctrl+Alt+2", ...}
 void parse_hotkeys(const json& hotkeys, LinkConfig& result) {
     SwitchOptions& switching = result.switching;
@@ -180,7 +209,21 @@ LinkConfig parse_link_settings(std::string_view text, const std::string& default
     }
     if (config.contains("layout")) parse_layout(object_field(config, "layout"), result);
     if (config.contains("hotkeys")) parse_hotkeys(object_field(config, "hotkeys"), result);
+    parse_switching(config, result);
     return result;
+}
+
+std::optional<HidUsage> parse_lock_key(std::string_view name) {
+    if (name == "Scroll Lock") return hid::scroll_lock;
+    if (name == "Pause") return hid::pause;
+    if (name == "none") return std::nullopt;
+    throw std::invalid_argument("\"lock_key\" must be \"Scroll Lock\", \"Pause\" or \"none\"");
+}
+
+std::string_view lock_key_name(std::optional<HidUsage> key) {
+    if (key == hid::scroll_lock) return "Scroll Lock";
+    if (key == hid::pause) return "Pause";
+    return "none";
 }
 
 }  // namespace edgecross::core

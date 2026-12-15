@@ -348,11 +348,17 @@ void WindowsCapture::disallow_remote_mode() {
     impl_->post([impl = impl_.get()] { impl->switch_.disallow(); });
 }
 
+void WindowsCapture::set_options(const core::SwitchOptions& options) {
+    impl_->post([impl = impl_.get(), options] { impl->switch_.set_options(options); });
+}
+
 void WindowsCapture::set_locked(bool locked) {
     impl_->post([impl = impl_.get(), locked] {
         if (impl->switch_.locked() == locked) return;
         impl->switch_.set_locked(locked);
-        switch_scroll_lock_light();  // Windows may refuse this while an elevated app is in front
+        // Its light shows the lock only while Scroll Lock is the lock key.
+        // Windows may refuse this while an elevated app is in front.
+        if (impl->switch_.options().lock_key == core::hid::scroll_lock) switch_scroll_lock_light();
     });
 }
 

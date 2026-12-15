@@ -1,0 +1,47 @@
+.settings-note {
+  color: var(--muted);
+  font-size: var(--text-small);
+}
+
+.settings-slider {
+  display: grid;
+  gap: 6px;
+  justify-self: stretch;
+}
+
+.settings-slider-label {
+  display: flex;
+  justify-content: space-between;
+  font-size: var(--text-small);
+  font-weight: 550;
+}
+
+.settings-slider-label output {
+  font-family: var(--font-mono);
+  font-weight: 400;
+}
+
+.settings-slider input {
+  accent-color: var(--accent);
+}
+
+.settings-devices {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 14px;
+  justify-self: stretch;
+}
+
+.settings-check {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.settings-check input {
+  accent-color: var(--accent);
+}
+
+.settings-alert {
+  justify-self: start;
+}

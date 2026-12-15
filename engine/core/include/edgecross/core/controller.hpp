@@ -2,6 +2,7 @@
 
 #include <chrono>
 #include <cstdint>
+#include <map>
 #include <optional>
 #include <string>
 #include <variant>
@@ -85,6 +86,10 @@ public:
     // Receives what a monitor plugged in or unplugged on either device did to
     // the layout (issue #13).
     void set_notice_report(NoticeReport report) { notice_report_ = std::move(report); }
+    // Hotkeys, dead corners, the lock key and the speed on each other device
+    // by its name (docs/settings.md). Take effect at once.
+    void set_switching(SwitchOptions options, std::map<std::string, double> speeds);
+
     // How often to read this device's monitors while connected; for tests.
     void check_monitors_every(std::chrono::milliseconds interval) { monitor_check_ = MonitorCheck(interval); }
 
@@ -119,6 +124,8 @@ private:
     MonitorCheck monitor_check_;
     std::shared_ptr<const Layout> composed_;  // the layout in use; null if the pointer cannot cross
     NoticeReport notice_report_ = [](const Notice&) {};
+    SwitchOptions switching_;
+    std::map<std::string, double> speeds_;
     LayoutEvents layout_events_;
     std::optional<SharedLayout> shared_layout_;
     bool capture_blocked_ = false;
