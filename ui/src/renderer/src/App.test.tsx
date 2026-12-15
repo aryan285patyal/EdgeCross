@@ -27,6 +27,8 @@ function fakeApi(snapshot: EngineSnapshot, theme: ThemeChoice) {
       toggleMaximizeWindow: vi.fn(),
       closeWindow: vi.fn(),
       isWindowMaximized: vi.fn(async () => false),
+      fixProblem: vi.fn(async () => {}),
+      openMainWindow: vi.fn(),
       onWindowMaximized: vi.fn((listener: typeof onMaximized) => {
         onMaximized = listener
         return () => {}
