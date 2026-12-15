@@ -48,7 +48,7 @@ Two screens that touch, like the two PCs on your desk:
 |------|---------|
 | Faint | Not connected, or not set up yet |
 | Clear, with a blue edge between the screens | Connected |
-| With a red dot | The engine had to stop sharing; the menu says why |
+| With a red dot | Something keeps the PCs from sharing; the menu says what ([problems.md](problems.md)) |
 
 On Windows, a click opens the settings and a right click the menu. Windows hides
 new icons behind the **^** at first; drag it onto the task bar to keep it in
@@ -57,7 +57,8 @@ sight. On Ubuntu, a click opens the menu.
 | Menu item | What it does |
 |-----------|--------------|
 | *Connected to …* | The status, for example also *Controlling …* and *Controlled by …* |
-| Try again | Only after a problem: starts sharing again |
+| What happened? | Only with a problem: opens a window that explains it ([problems.md](problems.md)) |
+| *The fix*, such as *Try again* | Only with a problem that the engine can fix itself |
 | Keep the cursor on this screen | Locks the pointer to the PC it is on, like Scroll Lock. It works on both PCs while they are connected, and shows the same on both |
 | Open settings | Opens the settings app, or brings it to the front |
 | Quit EdgeCross | Stops the engine until you start it or sign in again |
@@ -76,12 +77,13 @@ extension, which Ubuntu includes. Without it everything else still works, and
   item sends the same message as a request. Windows also switches Scroll Lock's
   light, unless an app that runs as administrator is in front. Engines
   without this message skip it, so the protocol version stays the same.
-- **Problems.** If sharing cannot go on, the engine keeps running and shows why.
-  It tries again every 10 seconds, because the PC that is controlled may have no
-  mouse of its own to click *Try again*. Right after the login, for example,
-  GNOME's portal may not be there yet. It does not do that after you declined,
-  ignored or stopped remote control: that would open GNOME's dialog over and
-  over.
+- **Problems.** If sharing cannot go on, the engine keeps running, shows why
+  on both PCs and offers a fix ([problems.md](problems.md)). It tries again
+  every 10 seconds, because the PC that is controlled may have no mouse of its
+  own to click *Try again*. Right after the login, for example, GNOME's portal
+  may not be there yet. It does not do that after you declined, ignored or
+  stopped remote control: that would open GNOME's dialog over and over. Then
+  *Ask Ubuntu again* on Windows starts it.
 - **Ubuntu's lock screen.** GNOME ends remote control when the screen is locked.
   The engine waits until it is unlocked and then shares again without asking.
 - **No window on Windows.** The program is a console program, so that commands

@@ -8,6 +8,7 @@
 #include <cstring>
 #include <future>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <system_error>
 #include <thread>
@@ -23,6 +24,7 @@ constexpr wchar_t window_class[] = L"EdgeCrossTray";
 constexpr UINT icon_message = WM_APP + 1;    // something happened to the icon
 constexpr UINT refresh_message = WM_APP + 2;  // show() was called
 constexpr UINT end_message = WM_APP + 3;
+constexpr UINT notify_message = WM_APP + 4;  // notify() was called
 constexpr UINT_PTR try_again_timer = 1;
 constexpr UINT try_again_milliseconds = 2000;
 constexpr UINT icon_id = 1;
@@ -101,6 +103,14 @@ public:
         PostMessageW(window_, refresh_message, 0, 0);
     }
 
+    void notify(const core::Problem& problem) override {
+        {
+            const std::lock_guard lock(mutex_);
+            notification_ = problem;
+        }
+        PostMessageW(window_, notify_message, 0, 0);
+    }
+
 private:
     void run(std::promise<void> ready) {
         // Windows otherwise scales the menu and the icon, which makes them blurry.
@@ -153,6 +163,7 @@ private:
             case refresh_message:
             case WM_TIMER: refresh(window); return true;
             case end_message: DestroyWindow(window); return true;
+            case notify_message: show_notification(window); return true;
             case WM_CLOSE:  // another program asks EdgeCross to end
                 on_action_(core::TrayAction::quit);
                 return true;
@@ -163,6 +174,8 @@ private:
                     open_menu(window, {GET_X_LPARAM(wparam), GET_Y_LPARAM(wparam)});
                 } else if (LOWORD(lparam) == NIN_SELECT || LOWORD(lparam) == NIN_KEYSELECT) {
                     on_action_(core::TrayAction::open_settings);
+                } else if (LOWORD(lparam) == NIN_BALLOONUSERCLICK) {
+                    on_action_(core::TrayAction::show_problem);
                 }
                 return true;
             case WM_ENDSESSION:
@@ -215,6 +228,23 @@ private:
         icon_ = icon;
     }
 
+    // Windows 10 and 11 show this as a notification of their own, which
+    // replaces the one before.
+    void show_notification(HWND window) {
+        std::optional<core::Problem> problem;
+        {
+            const std::lock_guard lock(mutex_);
+            problem = std::exchange(notification_, std::nullopt);
+        }
+        if (!problem) return;
+        NOTIFYICONDATAW data = icon_data(window);
+        data.uFlags = NIF_INFO;
+        data.dwInfoFlags = NIIF_WARNING | NIIF_RESPECT_QUIET_TIME;
+        to_wide(problem->title).copy(data.szInfoTitle, std::size(data.szInfoTitle) - 1);
+        to_wide(problem->details).copy(data.szInfo, std::size(data.szInfo) - 1);
+        Shell_NotifyIconW(NIM_MODIFY, &data);  // no icon yet: the tray menu still says it
+    }
+
     void open_menu(HWND window, POINT at) {
         const core::TrayView view = this->view();
         HMENU menu = CreatePopupMenu();
@@ -238,6 +268,7 @@ private:
     const std::function<void()> on_session_end_;
     std::mutex mutex_;
     core::TrayView view_;
+    std::optional<core::Problem> notification_;  // not shown yet
     std::thread thread_;
     HWND window_ = nullptr;  // set before the constructor returns
     // Only used on the tray's thread:

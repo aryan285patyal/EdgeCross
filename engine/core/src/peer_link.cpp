@@ -4,6 +4,39 @@
 
 namespace edgecross::core {
 
+namespace {
+
+// Which problem a closed connection means for the user, if any.
+std::optional<ProblemKind> problem_of_close(std::optional<std::uint64_t> peer_code, bool was_ready) {
+    if (!peer_code) return was_ready ? std::optional(ProblemKind::connection_lost) : std::nullopt;
+    // The other device found the versions do not work together.
+    if (*peer_code == static_cast<std::uint64_t>(CloseReason::peer_too_old)) return ProblemKind::update_this_device;
+    if (*peer_code == static_cast<std::uint64_t>(CloseReason::peer_too_new)) return ProblemKind::update_other_device;
+    return std::nullopt;  // it ended on purpose, and told why with a Problem message if needed
+}
+
+}  // namespace
+
+ProblemKind from_wire(v1::ProblemKind kind) {
+    switch (kind) {
+        case v1::PROBLEM_KIND_REMOTE_CONTROL_DENIED: return ProblemKind::remote_control_denied;
+        case v1::PROBLEM_KIND_REMOTE_CONTROL_STOPPED: return ProblemKind::remote_control_stopped;
+        case v1::PROBLEM_KIND_REMOTE_CONTROL_UNAVAILABLE: return ProblemKind::remote_control_unavailable;
+        case v1::PROBLEM_KIND_CAPTURE_BLOCKED: return ProblemKind::capture_blocked;
+        default: return ProblemKind::cannot_be_controlled;  // a kind added after this version
+    }
+}
+
+v1::ProblemKind to_wire(ProblemKind kind) {
+    switch (kind) {
+        case ProblemKind::remote_control_denied: return v1::PROBLEM_KIND_REMOTE_CONTROL_DENIED;
+        case ProblemKind::remote_control_stopped: return v1::PROBLEM_KIND_REMOTE_CONTROL_STOPPED;
+        case ProblemKind::remote_control_unavailable: return v1::PROBLEM_KIND_REMOTE_CONTROL_UNAVAILABLE;
+        case ProblemKind::capture_blocked: return v1::PROBLEM_KIND_CAPTURE_BLOCKED;
+        default: return v1::PROBLEM_KIND_UNSPECIFIED;
+    }
+}
+
 DeviceLink::DeviceLink(DeviceInfo self, PeerLink& link, DeviceLinkHandler& handler, StatusReport report)
     : self_(std::move(self)), link_(link), handler_(handler), report_(std::move(report)) {}
 
@@ -16,16 +49,25 @@ void DeviceLink::handle(const LinkEvent& event) {
         return;
     }
     if (const auto* closed = std::get_if<LinkClosed>(&event.what)) {
+        const bool was_ready = event.connection == connection_ && ready();
         if (session_ && event.connection == connection_) end_session();
         if (event.connection != closed_connection_) {
             report_("Not connected: " + (closed->peer_code ? describe_peer_close(*closed->peer_code) : closed->error) +
                     ".");
+            if (const auto kind = problem_of_close(closed->peer_code, was_ready)) handler_.on_link_problem(*kind, "");
         }
         return;
     }
     if (!session_ || event.connection != connection_) return;  // left over from an earlier connection
     if (const auto* stream = std::get_if<LinkStreamBytes>(&event.what)) {
-        if (const auto error = session_->on_stream_bytes(stream->bytes)) close(error->reason, error->message);
+        if (const auto error = session_->on_stream_bytes(stream->bytes)) {
+            close(error->reason, error->message);
+            if (error->reason == CloseReason::peer_too_old) {
+                handler_.on_link_problem(ProblemKind::update_other_device, error->peer);
+            } else if (error->reason == CloseReason::peer_too_new) {
+                handler_.on_link_problem(ProblemKind::update_this_device, error->peer);
+            }
+        }
     } else if (const auto* datagram = std::get_if<LinkDatagram>(&event.what)) {
         session_->on_datagram(datagram->bytes);
     }
@@ -57,6 +99,19 @@ void DeviceLink::send_monitors(const DeviceMonitors& monitors) {
 void DeviceLink::send_lock(bool locked) {
     v1::StreamMessage message;
     message.mutable_lock()->set_locked(locked);
+    send_message(link_, message);
+}
+
+void DeviceLink::send_problem(ProblemKind kind, bool solved) {
+    v1::StreamMessage message;
+    message.mutable_problem()->set_kind(to_wire(kind));
+    message.mutable_problem()->set_solved(solved);
+    send_message(link_, message);
+}
+
+void DeviceLink::send_try_again() {
+    v1::StreamMessage message;
+    message.mutable_try_again();
     send_message(link_, message);
 }
 

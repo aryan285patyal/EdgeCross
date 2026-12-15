@@ -6,7 +6,8 @@ add_library(edgecross_platform_windows
   src/paths.cpp
   src/monitors.cpp
   src/tray.cpp
-  src/windows_capture.cpp)
+  src/windows_capture.cpp
+  src/elevation.cpp)
 add_library(edgecross::platform_windows ALIAS edgecross_platform_windows)
 
 target_include_directories(edgecross_platform_windows PUBLIC include)

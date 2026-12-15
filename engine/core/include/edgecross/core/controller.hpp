@@ -64,12 +64,23 @@ public:
     // Locks the pointer to the device it is on, or unlocks it.
     void set_locked(bool locked) { capture_.set_locked(locked); }
 
+    // Asks the other device to start sharing again after it reported a
+    // problem. Does nothing while it is not connected.
+    void ask_peer_to_try_again();
+
+    // Whether Windows keeps the capture from seeing the input, because an app
+    // running as administrator is in front. Both devices show it.
+    void set_capture_blocked(bool blocked);
+
 private:
     void handle(const ControllerInbox::Event& event);
     void on_ready(const DeviceInfo& peer) override;
     void on_message(const v1::StreamMessage& message) override;
     void on_message(const v1::DatagramMessage& message) override;
     void on_disconnected() override;
+    void on_link_problem(ProblemKind kind, const std::string& peer) override;
+    void on_peer_problem(const v1::Problem& problem);
+    void show_problem(std::optional<Problem> problem);
     void on_peer_monitors(const DeviceMonitors& theirs);
     void set_phase(LinkState::Phase phase);
 
@@ -84,6 +95,7 @@ private:
     LinkState state_;
     std::string peer_name_;
     bool peer_exact_pointer_ = false;
+    bool capture_blocked_ = false;
 };
 
 }  // namespace edgecross::core

@@ -1,0 +1,36 @@
+/* The problem window: the title bar of the app, and one card-like panel. */
+.problem-window {
+  display: grid;
+  grid-template-rows: var(--title-bar-height) minmax(0, 1fr);
+  height: 100%;
+}
+
+.problem {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  align-items: flex-start;
+  overflow: auto;
+  padding: 20px 24px 24px;
+  background: var(--panel);
+}
+
+.problem h1 {
+  font-size: var(--text-heading);
+}
+
+.problem p {
+  color: var(--muted);
+}
+
+.problem .problem-failure {
+  color: var(--bad);
+}
+
+.problem footer {
+  display: flex;
+  gap: 10px;
+  justify-content: flex-end;
+  align-self: stretch;
+  margin-top: auto;
+}

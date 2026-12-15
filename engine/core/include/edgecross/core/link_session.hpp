@@ -62,6 +62,7 @@ public:
 struct LinkError {
     CloseReason reason;
     std::string message;  // for the user
+    std::string peer;     // what the other device calls itself, if it said so
 };
 
 // One connection with the other device: says Hello, checks the other side's

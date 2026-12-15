@@ -26,12 +26,22 @@ struct LinkHost {
     core::LinkStateReport state_changed = [](const core::LinkState&) {};
     // Returns once whether to lock the pointer, after the user asked for it.
     std::function<std::optional<bool>()> take_lock_request = [] { return std::optional<bool>(); };
+    // Return once whether the user chose "Try again", or asked the other
+    // device to (FixAction::ask_other_device).
+    std::function<bool()> take_try_again = [] { return false; };
+    std::function<bool()> take_ask_other_device = [] { return false; };
+    // If set, a device that cannot take input keeps the connection and tells
+    // the other one why (docs/problems.md) until the user or the other device
+    // tries again, or the problem may have passed. Otherwise run_link() throws.
+    bool answer_problems = false;
 };
 
 // What run_controller() needs from the platform.
 struct ControllerPlatform {
     std::function<std::unique_ptr<core::RemoteModeControl>(core::CaptureListener&)> start_capture;
     core::MonitorSource monitors;
+    // Whether the capture cannot see the input right now. May be empty.
+    std::function<bool()> capture_blocked = {};
 };
 
 // Shares this PC's keyboard and mouse with the other one until a stop is

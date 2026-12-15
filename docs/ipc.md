@@ -42,11 +42,40 @@ JSON object per line, UTF-8. Requests longer than 1 MiB close the connection.
 
 ```json
 → {"jsonrpc":"2.0","id":1,"method":"engine.status"}
-← {"jsonrpc":"2.0","id":1,"result":{"version":"0.0.1","state":"running"}}
+← {"jsonrpc":"2.0","id":1,"result":{"version":"0.0.1","state":"running","setUp":true,
+    "link":{"phase":"connected","peer":"Ubuntu"},
+    "problem":{"kind":"remote-control-denied","device":"other",
+               "title":"Ubuntu did not allow remote control","details":"GNOME on Ubuntu asked …",
+               "fix":{"label":"Ask Ubuntu again","action":"ask-other-device"}}}}
 ```
 
 The UI polls this every 2 seconds. No answer within 2 seconds, or a closed
 connection, shows **Engine not running**.
+
+| Field | Meaning |
+|-------|---------|
+| `setUp` | There is a link file to run |
+| `link.phase` | `disconnected`, `connected`, `controlling` or `controlled` |
+| `link.peer` | What to call the other device; missing while disconnected |
+| `problem` | What keeps the devices from sharing ([problems.md](problems.md)), or `null` |
+| `problem.kind` | `connection-lost`, `update-this-device`, `update-other-device`, `remote-control-denied`, `remote-control-stopped`, `remote-control-unavailable`, `capture-blocked`, `cannot-be-controlled` or `setup`. New kinds may come; show the texts |
+| `problem.device` | `this` or `other`: where it happened |
+| `problem.fix.action` | `try-again`, `ask-other-device`, or `open-link` with `problem.fix.link` |
+
+`--api-only` and `--link` engines leave out `setUp`, `link` and `problem`.
+
+### `problem.fix`
+
+Runs the fix the engine offers for its problem. `open-link` is the UI's job: it
+opens the link, which must point to EdgeCross's own GitHub pages.
+
+```json
+→ {"jsonrpc":"2.0","id":2,"method":"problem.fix","params":{"action":"ask-other-device"}}
+← {"jsonrpc":"2.0","id":2,"result":{}}
+```
+
+Any other `action` is refused with `-32602`. `--api-only` and `--link` engines
+have no such method (`-32601`).
 
 ### Errors
 

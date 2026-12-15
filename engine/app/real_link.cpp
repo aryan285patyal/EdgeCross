@@ -4,13 +4,16 @@
 #include <fstream>
 #include <iterator>
 #include <memory>
+#include <optional>
 #include <stdexcept>
+#include <string>
 #include <thread>
 #include <utility>
 
 #include "edgecross/version.hpp"
 
 #ifdef _WIN32
+#include "edgecross/platform/elevation.hpp"
 #include "edgecross/platform/monitors.hpp"
 #include "edgecross/platform/windows_capture.hpp"
 #endif
@@ -21,7 +24,6 @@
 #include "edgecross/platform/monitors.hpp"
 #include "edgecross/platform/portal_injector.hpp"
 #include "edgecross/platform/restore_token_file.hpp"
-#include "injection_failure.hpp"
 #endif
 
 namespace edgecross::app {
@@ -55,10 +57,65 @@ void run_link(const core::LinkConfig& config, const LinkHost& host) {
     };
     // Windows cannot be controlled yet, so nobody will place its pointer.
     const auto monitors = [] { return core::DeviceMonitors{platform::read_monitors(), false}; };
-    run_controller(config, *peer, {start_capture, monitors}, host);
+    run_controller(config, *peer, {start_capture, monitors, &platform::elevated_app_in_front}, host);
 }
 
 #elif defined(__linux__)
+
+namespace {
+
+constexpr auto retry_interval = 10s;
+
+// Stands in for the injector while there is none: nothing is replayed then.
+class NoInput final : public core::InputSink {
+public:
+    void move_to(double, double) override {}
+    void move_by(double, double) override {}
+    void button(core::MouseButton, bool) override {}
+    void scroll(int, int) override {}
+    void key(core::HidUsage, bool) override {}
+};
+
+core::ProblemKind problem_kind(const platform::InjectionError& error) {
+    using Kind = platform::InjectionError::Kind;
+    switch (error.kind()) {
+        case Kind::permission_denied: return core::ProblemKind::remote_control_denied;
+        case Kind::session_closed: return core::ProblemKind::remote_control_stopped;
+        case Kind::portal_unavailable:
+        case Kind::no_devices: return core::ProblemKind::remote_control_unavailable;
+    }
+    return core::ProblemKind::remote_control_unavailable;
+}
+
+// Keeps telling the other device why this one cannot take input, until it is
+// worth asking GNOME again: the user or the other device chose to try again,
+// or, for a problem that may pass by itself, some time went by.
+void answer_problem(core::Controlled& controlled, const platform::InjectionError& error, const LinkHost& host) {
+    if (error.kind() == platform::InjectionError::Kind::session_closed) {
+        std::this_thread::sleep_for(1s);  // locking the screen ends the session before it is done
+        if (platform::screen_locked()) {
+            host.report("Paused until the screen is unlocked.");
+            controlled.stop(core::CloseReason::injection_unavailable);
+            return;  // run_link() starts by waiting for that
+        }
+    }
+    host.report(std::string("Input injection is not available: ") + error.what() + ".");
+    controlled.fail(problem_kind(error));
+    // The user decided about these two, and asking again by itself would open
+    // GNOME's dialog over and over. The others pass, for example right after the login.
+    const bool decided = error.kind() == platform::InjectionError::Kind::permission_denied ||
+                         error.kind() == platform::InjectionError::Kind::session_closed;
+    const auto give_up = std::chrono::steady_clock::now() + retry_interval;
+    host.take_try_again();  // an old one
+    while (!host.stop_requested()) {
+        controlled.run_once(100ms);
+        if (controlled.take_try_again() || host.take_try_again()) break;
+        if (!decided && std::chrono::steady_clock::now() >= give_up) break;
+    }
+    controlled.stop(core::CloseReason::injection_unavailable);
+}
+
+}  // namespace
 
 void run_link(const core::LinkConfig& config, const LinkHost& host) {
     const auto* listen = std::get_if<core::ListenOn>(&config.role);
@@ -77,34 +134,49 @@ void run_link(const core::LinkConfig& config, const LinkHost& host) {
 
     host.report("Asking GNOME for remote control. If a dialog appears, choose \"Share\".");
     std::unique_ptr<platform::PortalInjector> injector;
+    std::optional<platform::InjectionError> failure;
     try {
         const platform::RestoreTokenFile tokens(platform::RestoreTokenFile::default_path());
         platform::ConnectOptions options;
         options.cancelled = host.stop_requested;
         injector = platform::PortalInjector::connect(tokens, options);
-    } catch (const platform::InjectionError&) {
-        link.close(core::CloseReason::injection_unavailable);
-        throw;
+        if (injector == nullptr) return;  // stopped while the dialog was open
+    } catch (const platform::InjectionError& error) {
+        if (!host.answer_problems) {
+            link.close(core::CloseReason::injection_unavailable);
+            throw;
+        }
+        failure = error;
     }
-    if (injector == nullptr) return;  // stopped while the dialog was open
 
-    const auto monitors = [&] { return core::DeviceMonitors{platform::read_monitors(), injector->exact_pointer()}; };
-    core::Controlled controlled({config.device_name, EDGECROSS_VERSION}, inbox, link, *injector, monitors, host.report,
+    NoInput no_input;
+    core::InputSink& sink = injector ? static_cast<core::InputSink&>(*injector) : no_input;
+    const auto monitors = [&] {
+        return core::DeviceMonitors{platform::read_monitors(), injector && injector->exact_pointer()};
+    };
+    core::Controlled controlled({config.device_name, EDGECROSS_VERSION}, inbox, link, sink, monitors, host.report,
                                 host.state_changed);
     host.state_changed({});
     host.report("Waiting for the other PC on UDP port " + std::to_string(listen->port) + ".");
-    try {
-        while (!host.stop_requested()) {
-            if (const auto locked = host.take_lock_request()) controlled.request_lock(*locked);
-            controlled.run_once(10ms);  // returns as soon as something arrived
-            injector->process_events_for(0ms);
+    if (!failure) {
+        try {
+            while (!host.stop_requested()) {
+                if (const auto locked = host.take_lock_request()) controlled.request_lock(*locked);
+                controlled.run_once(10ms);  // returns as soon as something arrived
+                injector->process_events_for(0ms);
+            }
+            controlled.stop(core::CloseReason::normal);
+            injector->process_events_for(100ms);  // let the last releases arrive
+            return;
+        } catch (const platform::InjectionError& error) {
+            if (!host.answer_problems) {
+                controlled.stop(core::CloseReason::injection_unavailable);
+                throw;
+            }
+            failure = error;
         }
-        controlled.stop(core::CloseReason::normal);
-        injector->process_events_for(100ms);  // let the last releases arrive
-    } catch (const platform::InjectionError&) {
-        controlled.stop(core::CloseReason::injection_unavailable);
-        throw;
     }
+    answer_problem(controlled, *failure, host);
 }
 
 #else
@@ -115,21 +187,10 @@ void run_link(const core::LinkConfig&, const LinkHost&) {
 
 #endif
 
-LinkProblem describe_link_failure(const std::exception& error) {
-#ifdef __linux__
-    if (const auto* injection = dynamic_cast<const platform::InjectionError*>(&error)) {
-        using Kind = platform::InjectionError::Kind;
-        if (injection->kind() == Kind::session_closed) {
-            std::this_thread::sleep_for(1s);  // locking the screen ends the session before it is done
-            if (platform::screen_locked()) return {"Paused until the screen is unlocked", true};
-        }
-        // The user decided about these two, and asking again would open GNOME's
-        // dialog over and over. The others pass, for example right after the login.
-        const bool decided = injection->kind() == Kind::permission_denied || injection->kind() == Kind::session_closed;
-        return {injection_problem(*injection), !decided};
-    }
-#endif
-    return {std::string("Problem: ") + error.what(), true};  // such as a file that is still missing
+core::Problem describe_link_failure(const std::exception& error) {
+    std::string details = error.what();  // such as "cannot use .../link.json: ..."
+    if (!details.empty() && details[0] >= 'a' && details[0] <= 'z') details[0] = static_cast<char>(details[0] - 32);
+    return core::setup_problem(details + ". EdgeCross tries again every 10 seconds.");
 }
 
 }  // namespace edgecross::app

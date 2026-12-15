@@ -6,6 +6,7 @@
 
 #include "edgecross/core/json_rpc.hpp"
 #include "edgecross/ipc/server.hpp"
+#include "edgecross/version.hpp"
 #include "stop_request.hpp"
 
 namespace edgecross::app {
@@ -16,7 +17,7 @@ class LocalApi {
 public:
     // Throws ipc::AlreadyRunning if another engine serves it. If serving fails
     // later on, it requests a stop.
-    LocalApi(const std::string& endpoint, StopRequest& stop);
+    LocalApi(const std::string& endpoint, StopRequest& stop, core::EngineInfo info = {EDGECROSS_VERSION, {}, {}});
     ~LocalApi();
     LocalApi(const LocalApi&) = delete;
     LocalApi& operator=(const LocalApi&) = delete;

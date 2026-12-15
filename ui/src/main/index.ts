@@ -1,7 +1,7 @@
 // Electron main process: owns the engine connection and the window.
 import { join } from 'node:path'
-import { app, BrowserWindow, ipcMain, nativeTheme, type WebContents } from 'electron'
-import type { EngineSnapshot } from '../shared/engine-status'
+import { app, BrowserWindow, ipcMain, nativeTheme, shell, type WebContents } from 'electron'
+import { trustedLinkPrefix, type EngineSnapshot } from '../shared/engine-status'
 import { deskColor, isThemeChoice } from '../shared/theme'
 import { EngineClient } from './engine-client'
 import { defaultEndpoint } from './endpoint'
@@ -18,14 +18,25 @@ function windowColor(): string {
   return nativeTheme.shouldUseDarkColors ? deskColor.dark : deskColor.light
 }
 
-function createWindow(): void {
+/** The engine starts the app with this when a problem notification was clicked. */
+const problemArgument = '--problem'
+
+let mainWindow: BrowserWindow | null = null
+let problemWindow: BrowserWindow | null = null
+
+type WindowKind = 'main' | 'problem'
+
+const windowSizes = {
+  main: { width: 960, height: 640, minWidth: 720, minHeight: 480, resizable: true },
+  // Small, like a dialog: it explains one problem (docs/problems.md).
+  problem: { width: 460, height: 340, minWidth: 460, minHeight: 340, resizable: false }
+}
+
+function createWindow(kind: WindowKind): BrowserWindow {
   const window = new BrowserWindow({
-    width: 960,
-    height: 640,
-    minWidth: 720,
-    minHeight: 480,
+    ...windowSizes[kind],
     show: false,
-    title: 'EdgeCross',
+    title: kind === 'problem' ? 'EdgeCross: what happened' : 'EdgeCross',
     frame: false, // the page draws the title bar, so it looks the same on every OS
     backgroundColor: windowColor(), // seen until the page is painted, and while resizing
     webPreferences: {
@@ -50,12 +61,49 @@ function createWindow(): void {
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   window.webContents.on('will-navigate', (event) => event.preventDefault())
 
+  // The page shows the problem window for this hash.
+  const hash = kind === 'problem' ? 'problem' : ''
   const devServerUrl = process.env['ELECTRON_RENDERER_URL']
   if (!app.isPackaged && devServerUrl) {
-    void window.loadURL(devServerUrl)
+    void window.loadURL(hash ? `${devServerUrl}#${hash}` : devServerUrl)
   } else {
-    void window.loadFile(join(__dirname, '../renderer/index.html'))
+    void window.loadFile(join(__dirname, '../renderer/index.html'), { hash })
   }
+  return window
+}
+
+function bringToFront(window: BrowserWindow): void {
+  if (window.isMinimized()) window.restore()
+  window.show()
+  window.focus()
+}
+
+/** The tray's "Open settings" starts the app again; then show the open window. */
+function showMainWindow(): void {
+  if (mainWindow && !mainWindow.isDestroyed()) return bringToFront(mainWindow)
+  mainWindow = createWindow('main')
+}
+
+/** A click on a problem notification, or "What happened?" in the tray. */
+function showProblemWindow(): void {
+  if (problemWindow && !problemWindow.isDestroyed()) return bringToFront(problemWindow)
+  problemWindow = createWindow('problem')
+}
+
+function showWindowFor(argv: readonly string[]): void {
+  if (argv.includes(problemArgument)) showProblemWindow()
+  else showMainWindow()
+}
+
+/** "Fix it" in the problem window: links open here, the rest runs in the engine. */
+async function fixProblem(): Promise<void> {
+  const status = engine.status
+  const problem = status.state === 'connected' ? status.problem : null
+  if (!problem) throw new Error('there is no problem to fix')
+  if (problem.fix.action !== 'open-link') return engine.fixProblem(problem.fix.action)
+  const link = problem.fix.link ?? ''
+  if (!link.startsWith(trustedLinkPrefix)) throw new Error('EdgeCross only opens links to its own pages')
+  await shell.openExternal(link)
 }
 
 function handleWindowControls(): void {
@@ -82,19 +130,12 @@ function handleTheme(): void {
   })
 }
 
-/** The tray's "Open settings" starts the app again; then show the open window. */
-function showWindow(): void {
-  const [window] = BrowserWindow.getAllWindows()
-  if (!window) return
-  if (window.isMinimized()) window.restore()
-  window.show()
-  window.focus()
-}
-
 function start(): void {
   handleTheme()
   handleWindowControls()
   ipcMain.handle('engine:get-snapshot', () => snapshot())
+  ipcMain.handle('problem:fix', () => fixProblem())
+  ipcMain.on('window:open-main', () => showMainWindow())
   engine.on('status', () => {
     for (const window of BrowserWindow.getAllWindows()) {
       window.webContents.send('engine:snapshot', snapshot())
@@ -102,14 +143,14 @@ function start(): void {
   })
   engine.start()
 
-  createWindow()
+  showWindowFor(process.argv)
   app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) createWindow()
+    if (BrowserWindow.getAllWindows().length === 0) showMainWindow()
   })
 }
 
 if (app.requestSingleInstanceLock()) {
-  app.on('second-instance', showWindow)
+  app.on('second-instance', (_event, argv) => showWindowFor(argv))
   void app.whenReady().then(start)
 } else {
   app.quit()

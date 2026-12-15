@@ -2,6 +2,9 @@
 
 #include <chrono>
 #include <cstdint>
+#include <optional>
+#include <string>
+#include <utility>
 
 #include "edgecross/core/bounded_queue.hpp"
 #include "edgecross/core/input_link.hpp"
@@ -30,6 +33,14 @@ public:
     // Releases everything and closes the connection. Never throws.
     void stop(CloseReason reason) noexcept;
 
+    // This device cannot take input any more, or never could: releases what
+    // is held, ignores input from now on and tells the other device about the
+    // problem, now and on every new connection. Never throws.
+    void fail(ProblemKind kind) noexcept;
+
+    // Returns once whether the other device asked to start sharing again.
+    [[nodiscard]] bool take_try_again() noexcept { return std::exchange(try_again_, false); }
+
     // Asks the controlling device to lock the pointer to the device it is on,
     // or to unlock it. Does nothing while it is not connected.
     void request_lock(bool locked);
@@ -39,6 +50,9 @@ private:
     void on_message(const v1::StreamMessage& message) override;
     void on_message(const v1::DatagramMessage& message) override;
     void on_disconnected() override;
+    void on_link_problem(ProblemKind kind, const std::string& peer) override;
+    void on_peer_problem(const v1::Problem& problem);
+    void release_all() noexcept;
 
     ControlledInbox& inbox_;
     InputReceiver receiver_;
@@ -46,6 +60,9 @@ private:
     DeviceLink link_;
     LinkStateReport state_report_;
     LinkState state_;
+    std::string peer_name_;
+    std::optional<ProblemKind> failed_;
+    bool try_again_ = false;
 };
 
 }  // namespace edgecross::core

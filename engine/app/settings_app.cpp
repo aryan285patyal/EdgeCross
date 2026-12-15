@@ -34,9 +34,10 @@ std::optional<ProgramToStart> find_settings_app(const fs::path& engine_folder) {
     return std::nullopt;
 }
 
-void open_settings_app() {
-    const auto app = find_settings_app(platform::executable_path().parent_path());
+void open_settings_app(bool show_problem) {
+    auto app = find_settings_app(platform::executable_path().parent_path());
     if (!app) throw std::runtime_error("the settings app is not installed");
+    if (show_problem) app->arguments.emplace_back("--problem");  // ui/src/main/index.ts reads it
     platform::launch(app->program, app->arguments);
 }
 

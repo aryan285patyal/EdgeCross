@@ -9,6 +9,8 @@
 
 #include <nlohmann/json.hpp>
 
+#include "edgecross/core/problem.hpp"
+
 namespace edgecross::core {
 
 // Standard JSON-RPC 2.0 error codes.
@@ -53,9 +55,15 @@ private:
 // Facts about the running engine, reported by "engine.status".
 struct EngineInfo {
     std::string version;
+    // More fields for "engine.status", such as the link and its problem. May be empty.
+    std::function<nlohmann::json()> details;
+    // Runs "problem.fix" with the action the problem offers. May be empty:
+    // then the method does not exist.
+    std::function<void(FixAction)> fix;
 };
 
-// Registers the engine's built-in methods ("engine.status").
+// Registers the engine's built-in methods ("engine.status", "problem.fix";
+// docs/ipc.md).
 void register_engine_methods(JsonRpcDispatcher& dispatcher, EngineInfo info);
 
 }  // namespace edgecross::core

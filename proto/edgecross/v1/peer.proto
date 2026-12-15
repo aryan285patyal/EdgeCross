@@ -18,6 +18,8 @@ message StreamMessage {
     Key key = 6;
     MonitorInfo monitors = 7;
     Lock lock = 8;
+    Problem problem = 9;
+    TryAgain try_again = 10;
   }
 }
 
@@ -76,6 +78,27 @@ message Leave {}
 message Lock {
   bool locked = 1;
 }
+
+// Something keeps the sender from sharing the keyboard and mouse, or it is
+// solved again. Sent after the handshake and after every change, so that both
+// devices can show the problem (docs/problems.md). The connection stays open,
+// so that the other device can send TryAgain. Versions without it skip it.
+message Problem {
+  ProblemKind kind = 1;
+  bool solved = 2;  // the problem of `kind` is over
+}
+
+enum ProblemKind {
+  PROBLEM_KIND_UNSPECIFIED = 0;  // added after this version; shown in general words
+  PROBLEM_KIND_REMOTE_CONTROL_DENIED = 1;
+  PROBLEM_KIND_REMOTE_CONTROL_STOPPED = 2;
+  PROBLEM_KIND_REMOTE_CONTROL_UNAVAILABLE = 3;
+  PROBLEM_KIND_CAPTURE_BLOCKED = 4;
+}
+
+// Asks the receiver to start sharing again after a Problem, as its own "Try
+// again" would. Versions without it skip it.
+message TryAgain {}
 
 enum Button {
   BUTTON_UNSPECIFIED = 0;

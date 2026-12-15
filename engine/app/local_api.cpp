@@ -2,13 +2,15 @@
 
 #include <exception>
 #include <iostream>
+#include <utility>
 
 #include "edgecross/version.hpp"
 
 namespace edgecross::app {
 
-LocalApi::LocalApi(const std::string& endpoint, StopRequest& stop) : server_(endpoint, dispatcher_) {
-    core::register_engine_methods(dispatcher_, {EDGECROSS_VERSION});
+LocalApi::LocalApi(const std::string& endpoint, StopRequest& stop, core::EngineInfo info)
+    : server_(endpoint, dispatcher_) {
+    core::register_engine_methods(dispatcher_, std::move(info));
     server_.listen();
     thread_ = std::thread([this, &stop] {
         try {

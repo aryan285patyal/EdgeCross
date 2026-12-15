@@ -15,11 +15,12 @@ namespace edgecross::core {
 struct EngineStatus {
     bool set_up = false;  // there is a link to run
     LinkState link;
-    std::string problem;  // why the link had to stop; empty if it runs
-    std::string notice;   // something else the user should know; may be empty
+    std::optional<Problem> problem;  // what keeps the devices from sharing, on either of them
+    std::string notice;              // something else the user should know; may be empty
 };
 
-enum class TrayAction { lock, unlock, try_again, open_settings, quit };
+// Numbers stay the same: the Linux menu uses them as item ids.
+enum class TrayAction { lock, unlock, try_again, open_settings, quit, show_problem, ask_other_device };
 
 struct TrayItem {
     std::string text;                  // empty: a line between groups
@@ -62,6 +63,15 @@ public:
     virtual ~Tray() = default;
     // Thread-safe.
     virtual void show(const TrayView& view) = 0;
+    // Shows the OS's own notification, which replaces the one shown before.
+    // Clicking it calls the handler with TrayAction::show_problem. Thread-safe.
+    virtual void notify(const Problem& problem) = 0;
 };
+
+// Whether `now` deserves a notification, after `last_notified`: only a
+// different problem does. The caller forgets `last_notified` once sharing
+// works again, so that retrying every few seconds never floods the screen.
+[[nodiscard]] bool deserves_notification(const std::optional<Problem>& last_notified,
+                                         const std::optional<Problem>& now);
 
 }  // namespace edgecross::core
