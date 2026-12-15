@@ -137,8 +137,12 @@ function check(description, ok) {
   passed(description)
 }
 
-// 3. The engine status
+// 3. The first-run setup, and the engine status
 let app = await openApp()
+await waitFor('the first-run setup', async () => /Welcome to EdgeCross/.test(await app.text()))
+await app.screenshot('setup.png')
+await app.click('Skip the setup')
+passed('a new user sees the first-run setup and can skip it')
 await waitFor('"Engine connected"', async () => {
   const text = await app.text()
   return /Engine connected/.test(text) && /Version \d+\.\d+\.\d+/.test(text)
