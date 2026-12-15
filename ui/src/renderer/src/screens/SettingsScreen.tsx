@@ -16,11 +16,25 @@ const themeOptions = themeChoices.map((value) => ({ value, label: themeLabels[va
 /** How long a slider rests before its value is saved. */
 const saveDelay = 400
 
-export function SettingsScreen({ theme }: { theme: Theme }): React.JSX.Element {
+interface SettingsScreenProps {
+  theme: Theme
+  /** Shows the first-run setup again. */
+  onRunSetup?: () => void
+}
+
+export function SettingsScreen({ theme, onRunSetup }: SettingsScreenProps): React.JSX.Element {
   return (
     <>
       <EngineSettings />
       <Diagnostics />
+      {onRunSetup ? (
+        <Card title="Setup">
+          <p className="settings-note">
+            Walks through the system prompts and pairing again, as the first time EdgeCross opened.
+          </p>
+          <Button onClick={onRunSetup}>Run the setup again</Button>
+        </Card>
+      ) : null}
       <Card title="Appearance">
         <ChoiceGroup label="Theme" options={themeOptions} value={theme.choice} onChange={theme.choose} />
         {theme.notSaved ? (

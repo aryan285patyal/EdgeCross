@@ -80,3 +80,53 @@ export function useNearbyDevices(active: boolean): NearbyAnswer | null {
   }, [active])
   return answer
 }
+
+export interface Setup {
+  /** Whether the first-run setup is on screen. */
+  shown: boolean
+  /** Ends it for good: it was finished or skipped. */
+  finish: () => void
+  /** Leaves it for another screen; it comes back the next time the app opens. */
+  leave: () => void
+  /** Shows it again, from Settings. */
+  run: () => void
+}
+
+/**
+ * The first-run setup (docs/first-run.md): shown until it is finished, except
+ * when the engine is already paired, as after an update.
+ */
+export function useSetup(snapshot: EngineSnapshot | null): Setup {
+  const [done, setDone] = useState<boolean | null>(null)
+  const [shown, setShown] = useState<boolean | null>(null)
+  useEffect(() => {
+    void window.edgecross.isSetupDone().then(setDone)
+  }, [])
+  useEffect(() => {
+    if (shown !== null || done === null) return
+    if (done) {
+      setShown(false)
+      return
+    }
+    const status = snapshot?.status
+    if (!status || status.state === 'connecting') return // decide once the engine answered
+    if (status.state === 'connected' && status.setUp) {
+      void window.edgecross.setSetupDone(true)
+      setShown(false)
+    } else {
+      setShown(true)
+    }
+  }, [done, shown, snapshot])
+  return {
+    shown: shown === true,
+    finish: () => {
+      void window.edgecross.setSetupDone(true)
+      setShown(false)
+    },
+    leave: () => setShown(false),
+    run: () => {
+      void window.edgecross.setSetupDone(false)
+      setShown(true)
+    }
+  }
+}

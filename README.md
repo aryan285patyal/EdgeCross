@@ -56,7 +56,8 @@ start it whenever you sign in.
 To test two engines on one computer without hardware, or to measure the delay,
 see [docs/testing.md](docs/testing.md).
 
-To control an Ubuntu PC from a Windows PC, pair them
+The first time it opens, EdgeCross walks through the setup on each PC
+([docs/first-run.md](docs/first-run.md)). To control an Ubuntu PC from a Windows PC, pair them
 ([docs/pairing.md](docs/pairing.md)), then see [docs/link.md](docs/link.md).
 The dead corner, lock key, hotkeys and pointer speed are on the Settings screen
 ([docs/settings.md](docs/settings.md)).

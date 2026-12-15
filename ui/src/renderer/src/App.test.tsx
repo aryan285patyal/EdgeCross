@@ -11,7 +11,7 @@ const connected: EngineSnapshot = { endpoint, status: { state: 'connected', vers
 const notRunning: EngineSnapshot = { endpoint, status: { state: 'not-running', reason: 'No such file' } }
 
 // Stands in for what the preload script offers.
-function fakeApi(snapshot: EngineSnapshot, theme: ThemeChoice) {
+function fakeApi(snapshot: EngineSnapshot, theme: ThemeChoice, setupDone = true) {
   let onSnapshot = (_: EngineSnapshot): void => {}
   let onMaximized = (_: boolean): void => {}
   let onShowScreen = (_: string): void => {}
@@ -50,6 +50,10 @@ function fakeApi(snapshot: EngineSnapshot, theme: ThemeChoice) {
       })),
       setSettings: vi.fn(async () => ({})),
       exportDiagnostics: vi.fn(async () => ({ canceled: true as const })),
+      isSetupDone: vi.fn(async () => setupDone),
+      setSetupDone: vi.fn(async (done: boolean) => {
+        setupDone = done
+      }),
       platform: 'linux',
       onShowScreen: vi.fn((listener: typeof onShowScreen) => {
         onShowScreen = listener
@@ -68,8 +72,8 @@ function fakeApi(snapshot: EngineSnapshot, theme: ThemeChoice) {
 
 let fake: ReturnType<typeof fakeApi>
 
-async function open(snapshot = connected, theme: ThemeChoice = 'system') {
-  fake = fakeApi(snapshot, theme)
+async function open(snapshot = connected, theme: ThemeChoice = 'system', setupDone = true) {
+  fake = fakeApi(snapshot, theme, setupDone)
   window.edgecross = fake.api
   await act(async () => render(<App />))
 }
@@ -214,5 +218,38 @@ describe('title bar', () => {
     await open()
     fake.maximizedBecomes(true)
     expect(screen.getByRole('button', { name: 'Restore' })).toBeTruthy()
+  })
+})
+
+describe('first-run setup', () => {
+  const paired: EngineSnapshot = { endpoint, status: { ...connected.status, setUp: true } as EngineSnapshot['status'] }
+
+  it('opens the first time instead of the devices screen', async () => {
+    await open(connected, 'system', false)
+    expect(heading()).toBe('Welcome to EdgeCross')
+  })
+
+  it('is not shown to an engine that is already paired, as after an update', async () => {
+    await open(paired, 'system', false)
+    expect(heading()).toBe('Devices')
+    expect(fake.api.setSetupDone).toHaveBeenCalledWith(true)
+  })
+
+  it('is skipped for good, and can run again from Settings', async () => {
+    await open(connected, 'system', false)
+    await userEvent.click(screen.getByRole('button', { name: 'Skip the setup' }))
+    expect(heading()).toBe('Devices')
+    expect(fake.api.setSetupDone).toHaveBeenLastCalledWith(true)
+    await userEvent.click(navigation().getByRole('button', { name: 'Settings' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Run the setup again' }))
+    expect(heading()).toBe('Welcome to EdgeCross')
+    expect(fake.api.setSetupDone).toHaveBeenLastCalledWith(false)
+  })
+
+  it('makes way for another screen chosen in the navigation', async () => {
+    await open(connected, 'system', false)
+    await userEvent.click(navigation().getByRole('button', { name: 'Layout' }))
+    expect(heading()).toBe('Layout')
+    expect(fake.api.setSetupDone).not.toHaveBeenCalled()
   })
 })

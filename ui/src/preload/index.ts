@@ -44,6 +44,8 @@ const api = {
   /** Saves the layout here and shares it with the paired computers. */
   setLayout: (placements: Placement[]): Promise<EngineAnswer> => ipcRenderer.invoke('layout:set', placements),
   getSettings: (): Promise<SettingsAnswer> => ipcRenderer.invoke('settings:get'),
+  isSetupDone: (): Promise<boolean> => ipcRenderer.invoke('setup:get'),
+  setSetupDone: (done: boolean): Promise<void> => ipcRenderer.invoke('setup:set', done),
   exportDiagnostics: (): Promise<DiagnosticsAnswer> => ipcRenderer.invoke('diagnostics:export'),
   setSettings: (changes: SettingsChanges): Promise<EngineAnswer> => ipcRenderer.invoke('settings:set', changes),
   /** The computers found on the network; starts looking if the engine does not yet (docs/discovery.md). */
