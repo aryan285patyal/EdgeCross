@@ -47,6 +47,21 @@ public:
         if (const auto* closed = std::get_if<LinkClosed>(&event->what)) ADD_FAILURE() << closed->error;
         return std::nullopt;
     }
+    // The LinkClosed of a connection, after a LinkOpened that may come first:
+    // a client finishes its half of the handshake before the server has
+    // checked the client's certificate.
+    std::optional<LinkClosed> closed_maybe_after_opened(std::chrono::milliseconds timeout = 5s) {
+        const auto event = events_.wait_pop(timeout);
+        if (!event) {
+            ADD_FAILURE() << "no event";
+            return std::nullopt;
+        }
+        last_connection = event->connection;
+        if (const auto* closed = std::get_if<LinkClosed>(&event->what)) return *closed;
+        if (std::holds_alternative<LinkOpened>(event->what)) return next<LinkClosed>(timeout);
+        ADD_FAILURE() << "a different event, number " << event->what.index();
+        return std::nullopt;
+    }
     bool quiet_for(std::chrono::milliseconds time) { return !events_.wait_pop(time).has_value(); }
 
     std::uint64_t last_connection = 0;
@@ -270,7 +285,7 @@ TEST_F(QuicLinkTest, NobodyGetsInWithoutPairedDevices) {
     Device server(paired_config(listening, {}));
     Device client(connecting);
     client.link.connect();
-    const auto closed = client.next<LinkClosed>();
+    const auto closed = client.closed_maybe_after_opened();
     ASSERT_TRUE(closed);
     EXPECT_TRUE(closed->refused);
 }
