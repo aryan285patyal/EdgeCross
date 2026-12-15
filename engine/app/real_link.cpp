@@ -57,6 +57,7 @@ void run_link(const core::LinkConfig& config, const LinkHost& host) {
         capture = started.get();
         return started;
     };
+    // Only run_controller() asks, while the capture exists.
     const auto capture_blocked = [&] { return capture != nullptr && capture->input_blocked(); };
     // Windows cannot be controlled yet, so nobody will place its pointer.
     const auto monitors = [] { return core::DeviceMonitors{platform::read_monitors(), false}; };

@@ -79,9 +79,18 @@ close the app; the problem goes away by itself. A Windows system service will
 fix this later (D9).
 
 Working in such an app is no problem, and shows none. EdgeCross only says so
-when the input did not reach it while you were controlling Ubuntu or pushing
-the cursor against the edge that leads there. It checks four times per second
-and needs two checks in a row, so it takes up to a second.
+when the input did not reach it while you were controlling Ubuntu or the cursor
+was at the edge that leads there. It checks four times per second and needs two
+checks in a row, so it takes up to a second. If you were controlling Ubuntu, the
+cursor comes back to Windows, where the input goes anyway. The problem stays
+until no such app is in front, or EdgeCross sees input again.
+
+Two cases go unnoticed or are mistaken:
+
+- With only hotkeys and no layout, nothing shows that you wanted to switch, so
+  the hotkey just does nothing.
+- Typing in such an app while the cursor rests on the edge to Ubuntu looks like
+  pushing against it, and shows the problem.
 
 ### EdgeCross cannot share the keyboard and mouse
 

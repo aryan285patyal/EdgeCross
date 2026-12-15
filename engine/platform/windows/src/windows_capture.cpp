@@ -170,11 +170,18 @@ struct WindowsCapture::Impl final : core::CaptureListener {
         sample.last_input = last_input.dwTime;
         sample.captured = calls_.load(std::memory_order_relaxed);
         sample.wants_other_device = switch_.remote() || cursor_could_cross();
-        // Asked only then, because it opens the app's process.
-        sample.may_hide_input = (sample.wants_other_device || input_watch_blocked_) && platform::elevated_app_in_front();
-        input_watch_blocked_ = input_watch_.update(sample);
-        if (input_watch_blocked_) switch_.leave_remote_mode();  // the input goes to the app here anyway
-        input_blocked_.store(input_watch_blocked_);
+        // Opening the app's process takes long for a thread that hooks wait for,
+        // so it is only done when input went missing.
+        const bool blocked = input_watch_.update(sample, &platform::elevated_app_in_front);
+        // The input goes to the app on this PC anyway, so show the cursor here.
+        if (blocked) switch_.leave_remote_mode();
+        input_blocked_.store(blocked);
+    }
+
+    // For a new connection: the user may not even want to cross now.
+    void forget_blocked_input() {
+        input_watch_ = {};
+        input_blocked_.store(false);
     }
 
     bool cursor_could_cross() {
@@ -321,9 +328,8 @@ struct WindowsCapture::Impl final : core::CaptureListener {
     DWORD thread_id_ = 0;
     bool cursor_held_ = false;  // hook thread only
     POINT return_point_{};      // where the cursor goes when remote mode ends; hook thread only
-    core::InputWatch input_watch_;      // hook thread only
-    bool input_watch_blocked_ = false;  // hook thread only
-    std::atomic<bool> input_blocked_{false};
+    core::InputWatch input_watch_;            // hook thread only
+    std::atomic<bool> input_blocked_{false};  // written by the hook thread, read by any
     WarpFilter warp_filter_;    // hook thread only
     std::mutex tasks_mutex_;
     std::vector<std::function<void()>> tasks_;
@@ -374,7 +380,10 @@ void WindowsCapture::leave_remote_mode() {
 }
 
 void WindowsCapture::allow_remote_mode(std::shared_ptr<const core::Layout> layout) {
-    impl_->post([impl = impl_.get(), layout = std::move(layout)] { impl->switch_.allow(layout); });
+    impl_->post([impl = impl_.get(), layout = std::move(layout)] {
+        impl->forget_blocked_input();
+        impl->switch_.allow(layout);
+    });
 }
 
 void WindowsCapture::disallow_remote_mode() {

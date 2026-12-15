@@ -2,14 +2,21 @@
 
 namespace edgecross::core {
 
-bool InputWatch::update(const Sample& sample) {
-    if (!last_ || sample.may_hide_input != last_->may_hide_input || sample.captured != last_->captured) {
-        hidden_samples_ = 0;  // another app, or it hides nothing after all
-        blocked_ = false;
-    } else if (sample.may_hide_input && sample.wants_other_device && sample.last_input != last_->last_input) {
-        if (++hidden_samples_ >= enough_samples) blocked_ = true;
-    }
+bool InputWatch::update(const Sample& sample, const std::function<bool()>& app_hides_input) {
+    const bool first = !last_;
+    const bool seen = !first && sample.captured != last_->captured;
+    const bool missed = !first && !seen && sample.last_input != last_->last_input;
     last_ = sample;
+
+    if (seen) {
+        blocked_ = false;  // nothing is hidden after all
+    } else if (blocked_) {
+        blocked_ = app_hides_input();
+    } else if (missed && sample.wants_other_device && app_hides_input()) {
+        blocked_ = ++missed_samples_ >= enough_samples;
+        return blocked_;
+    }
+    missed_samples_ = 0;
     return blocked_;
 }
 

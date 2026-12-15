@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <optional>
 
 namespace edgecross::core {
@@ -14,21 +15,23 @@ namespace edgecross::core {
 class InputWatch {
 public:
     struct Sample {
-        std::uint64_t last_input = 0;      // changes with any input of the user
-        std::uint64_t captured = 0;        // changes with any input the capture saw
-        bool may_hide_input = false;       // an app that may hide the input is in front
-        bool wants_other_device = false;   // the user controls it, or pushes against its edge
+        std::uint64_t last_input = 0;     // changes with any input of the user
+        std::uint64_t captured = 0;       // changes with any input the capture saw
+        bool wants_other_device = false;  // the user controls it, or the pointer is at its edge
     };
 
-    // Whether the input is blocked. It stays so while the same app is in front
-    // and the capture sees nothing.
-    bool update(const Sample& sample);
+    // Whether the input is blocked. Once it is, it stays so while an app that
+    // hides input is in front and the capture sees nothing, so that pushing
+    // against the edge again does not report it again. `app_hides_input` says
+    // whether the app in front may hide input; it is asked only when input went
+    // missing, or while the input is blocked.
+    bool update(const Sample& sample, const std::function<bool()>& app_hides_input);
 
 private:
-    static constexpr int enough_samples = 2;  // a single one may have caught an event halfway
+    static constexpr int enough_samples = 2;  // in a row: a single one may have caught an event halfway
 
     std::optional<Sample> last_;
-    int hidden_samples_ = 0;
+    int missed_samples_ = 0;
     bool blocked_ = false;
 };
 
