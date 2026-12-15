@@ -75,7 +75,7 @@ TEST(Problem, BecomesJsonForTheSettingsApp) {
     const nlohmann::json update = to_json(problem_here(ProblemKind::update_this_device, "Ubuntu"));
     EXPECT_EQ(update["device"], "this");
     EXPECT_EQ(update["fix"]["action"], "open-link");
-    EXPECT_EQ(update["fix"]["link"], releases_link);
+    EXPECT_EQ(update["fix"]["link"], std::string(releases_link));
 }
 
 TEST(Problem, KindsSurviveTheWire) {
