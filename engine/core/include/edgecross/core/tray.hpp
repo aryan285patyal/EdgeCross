@@ -6,6 +6,7 @@
 #include <string>
 #include <vector>
 
+#include "edgecross/core/monitor_watch.hpp"
 #include "edgecross/core/peer_link.hpp"
 
 // What the tray icon shows. The OS-specific parts, in engine/platform, only
@@ -20,7 +21,7 @@ struct EngineStatus {
 };
 
 // Numbers stay the same: the Linux menu uses them as item ids.
-enum class TrayAction { lock, unlock, try_again, open_settings, quit, show_problem, ask_other_device };
+enum class TrayAction { lock, unlock, try_again, open_settings, quit, show_problem, ask_other_device, show_layout };
 
 struct TrayItem {
     std::string text;                  // empty: a line between groups
@@ -66,6 +67,10 @@ public:
     // Shows the OS's own notification, which replaces the one shown before.
     // Clicking it calls the handler with TrayAction::show_problem. Thread-safe.
     virtual void notify(const Problem& problem) = 0;
+    // Shows a notification that is no problem, such as about a monitor that
+    // was unplugged. Clicking it calls the handler with TrayAction::show_layout.
+    // Thread-safe.
+    virtual void inform(const Notice& notice) = 0;
 };
 
 // Whether `now` deserves a notification, after `last_notified`: only a

@@ -115,6 +115,17 @@ describe('toPlacements', () => {
       { device: 'Ubuntu', monitor: 'HDMI-1', x: 600, y: -12.4 }
     ])
   })
+
+  it('keeps the places of unplugged monitors for when they come back', () => {
+    const saved = [
+      { device: 'Ubuntu', monitor: 'HDMI-1', x: 0, y: 0 },
+      { device: 'Ubuntu', monitor: 'DP-2', x: 600, y: 0 }
+    ]
+    expect(toPlacements([at('Ubuntu/HDMI-1', 10, 0)], saved)).toEqual([
+      { device: 'Ubuntu', monitor: 'HDMI-1', x: 10, y: 0 },
+      { device: 'Ubuntu', monitor: 'DP-2', x: 600, y: 0 }
+    ])
+  })
 })
 
 describe('boundsOf', () => {

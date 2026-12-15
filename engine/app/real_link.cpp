@@ -161,6 +161,7 @@ void run_link(const core::LinkConfig& config, const LinkHost& host) {
     core::Controlled controlled({config.device_name, EDGECROSS_VERSION}, inbox, link, sink, monitors, host.report,
                                 host.state_changed);
     controlled.set_layout_events(host.layout_events);
+    controlled.set_notice_report(host.notice);
     host.state_changed({});
     host.report("Waiting for the other PC on UDP port " + std::to_string(listen->port) + ".");
     if (!failure) {

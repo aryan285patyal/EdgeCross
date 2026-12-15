@@ -4,6 +4,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "edgecross/core/monitor.hpp"
@@ -28,6 +29,14 @@ enum class Edge { left, right, top, bottom };
 struct CanvasPosition {
     std::size_t monitor = 0;  // index into Layout::monitors()
     Point at;                 // millimetres
+};
+
+// Where monitors of two different devices touch, so the pointer can cross.
+struct DeviceCrossing {
+    std::size_t here = 0;   // a monitor of this device, as an index into Layout::monitors()
+    Edge edge = Edge::right;  // of `here`
+    std::size_t there = 0;  // a monitor of the other device
+    friend bool operator==(const DeviceCrossing&, const DeviceCrossing&) = default;
 };
 
 struct CrossingRules {
@@ -65,6 +74,15 @@ public:
 
     // Whether the pointer can cross anywhere between two different devices.
     [[nodiscard]] bool connects_devices() const;
+    // Every place where a monitor of this device touches one of the other device.
+    [[nodiscard]] std::vector<DeviceCrossing> crossings() const;
+
+    // The device's monitor called `name`.
+    [[nodiscard]] std::optional<std::size_t> find(DeviceIndex device, std::string_view name) const;
+    // Where `position` on `before` is on this layout: on the same monitor, at
+    // the same place relative to its size, so a new resolution or placement
+    // keeps the pointer where it was on the screen. Empty if the monitor is gone.
+    [[nodiscard]] std::optional<CanvasPosition> carry_over(const Layout& before, const CanvasPosition& position) const;
 
     // Where a device's desktop pixel is on the canvas, if it is on one of the
     // device's monitors.

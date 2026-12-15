@@ -213,7 +213,8 @@ settings folder: the background engine reads only settings from there.
     ([discovery.md](discovery.md#latency)).
 - **Layout.** All monitors are on one canvas measured in **millimetres**, so a
   cursor keeps its physical height when it crosses, whatever the resolutions and
-  scaling. Each PC reports its own monitors when the PCs connect. A size that
+  scaling. Each PC reports its own monitors when the PCs connect, and again
+  whenever they change ([layout.md](layout.md#monitors-that-change)). A size that
   makes no sense (none, or only an aspect ratio) is worked out from the pixels.
   Both PCs share one layout, sent in `LayoutUpdate` messages
   ([layout.md](layout.md#how-it-works)).
@@ -249,7 +250,5 @@ settings folder: the background engine reads only settings from there.
 
 - Only Windows can control, and only Ubuntu can be controlled.
 - The layout connects two PCs. More than two come later (D22).
-- Monitors are read when the PCs connect. After plugging in or rearranging one,
-  reconnect; automatic updates (D23) come later.
 - Without a layout Ubuntu receives movement amounts, so GNOME may apply its own
   pointer acceleration on top of Windows'.

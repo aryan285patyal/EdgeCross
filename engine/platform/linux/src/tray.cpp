@@ -200,7 +200,11 @@ public:
     }
 
     void notify(const core::Problem& problem) override {
-        post([this, problem] { send_notification(problem); });
+        post([this, problem] { send_notification(problem.title, problem.details, "Show details", "network.error", 1, notification_); });
+    }
+
+    void inform(const core::Notice& notice) override {
+        post([this, notice] { send_notification(notice.title, notice.details, "Show the layout", "device", 0, notice_); });
     }
 
 private:
@@ -289,22 +293,24 @@ private:
         }
     }
 
-    // Replaces the notification shown before, if it is still there.
-    void send_notification(const core::Problem& problem) {
+    // Replaces the notification of the same kind shown before, if it is still
+    // there, and keeps its id in `id`.
+    void send_notification(const std::string& title, const std::string& details, const char* button,
+                           const char* category, guchar urgency, guint32& id) {
         GVariantBuilder actions;
         g_variant_builder_init(&actions, G_VARIANT_TYPE_STRING_ARRAY);
         // "default" is a click on the notification itself.
-        for (const char* action : {"default", "Show details"}) g_variant_builder_add(&actions, "s", action);
+        for (const char* action : {"default", button}) g_variant_builder_add(&actions, "s", action);
         GVariantBuilder hints;
         g_variant_builder_init(&hints, G_VARIANT_TYPE_VARDICT);
-        g_variant_builder_add(&hints, "{sv}", "urgency", g_variant_new_byte(1));  // normal
-        g_variant_builder_add(&hints, "{sv}", "category", text("network.error"));
+        g_variant_builder_add(&hints, "{sv}", "urgency", g_variant_new_byte(urgency));  // 0 low, 1 normal
+        g_variant_builder_add(&hints, "{sv}", "category", text(category));
         g_dbus_connection_call(connection_.get(), notifications_name, notifications_path, notifications_name,
                                "Notify",
-                               g_variant_new("(susssasa{sv}i)", "EdgeCross", notification_, "", problem.title.c_str(),
-                                             problem.details.c_str(), &actions, &hints, -1),
+                               g_variant_new("(susssasa{sv}i)", "EdgeCross", id, "", title.c_str(), details.c_str(),
+                                             &actions, &hints, -1),
                                G_VARIANT_TYPE("(u)"), G_DBUS_CALL_FLAGS_NONE, -1, nullptr, &on_notification_shown,
-                               this);
+                               &id);
     }
 
     void on_menu_event(gint32 id, std::string_view event) {
@@ -316,11 +322,12 @@ private:
 
     // ---------- Called by GDBus ----------
 
-    static void on_notification_shown(GObject* connection, GAsyncResult* result, gpointer self) {
+    // `id` is the member that keeps the notification's id.
+    static void on_notification_shown(GObject* connection, GAsyncResult* result, gpointer id) {
         // Without a notification server this fails; the tray still says it all.
         const GLibPtr<GVariant> reply(
             g_dbus_connection_call_finish(reinterpret_cast<GDBusConnection*>(connection), result, nullptr));
-        if (reply != nullptr) g_variant_get(reply.get(), "(u)", &static_cast<LinuxTray*>(self)->notification_);
+        if (reply != nullptr) g_variant_get(reply.get(), "(u)", static_cast<guint32*>(id));
     }
 
     static void on_notification_action(GDBusConnection*, const gchar*, const gchar*, const gchar*, const gchar*,
@@ -329,7 +336,9 @@ private:
         guint32 id = 0;
         const gchar* action = nullptr;
         g_variant_get(arguments, "(u&s)", &id, &action);
-        if (id != 0 && id == self->notification_) self->on_action_(core::TrayAction::show_problem);
+        if (id == 0) return;
+        if (id == self->notification_) self->on_action_(core::TrayAction::show_problem);
+        if (id == self->notice_) self->on_action_(core::TrayAction::show_layout);
     }
 
     // The watcher is the part of the desktop that shows the icons.
@@ -452,7 +461,8 @@ private:
     GLibPtr<GDBusConnection> connection_;
     core::TrayView view_;
     guint32 revision_ = 1;
-    guint32 notification_ = 0;  // the one shown last; 0 if none
+    guint32 notification_ = 0;  // the problem shown last; 0 if none
+    guint32 notice_ = 0;        // the notice shown last; 0 if none
 };
 
 }  // namespace

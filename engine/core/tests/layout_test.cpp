@@ -228,11 +228,20 @@ TEST(ComposeLayout, ExplainsWhatIsWrong) {
     EXPECT_EQ(first_problem(compose(with_ubuntu_at(100))),
               "The layout cannot be used: the monitors DISPLAY1 and DP-1 overlap.");
     EXPECT_EQ(first_problem(compose(with_ubuntu_at(300, "Ubuntu", "HDMI-7"))),
-              "Ubuntu has no monitor called \"HDMI-7\". Its monitors: DP-1 (500 x 300 mm).");
+              "The layout does not say where DP-1 of Ubuntu is, so the cursor cannot cross there.");
     EXPECT_EQ(first_problem(compose(with_ubuntu_at(300, "Linux"))),
               "The layout names a PC called \"Linux\", but the PCs are called \"Windows\" and \"Ubuntu\".");
     EXPECT_NE(first_problem(compose_layout(with_ubuntu_at(300), "PC", {laptop}, "PC", {desk})).find("different names"),
               std::string::npos);
+}
+
+TEST(ComposeLayout, AnUnpluggedMonitorKeepsItsPlaceQuietly) {
+    LayoutConfig config = with_ubuntu_at(300);
+    config.placements.push_back({"Ubuntu", "HDMI-7", {800, 0}});
+    const ComposedLayout composed = compose(config);
+    EXPECT_TRUE(composed.problems.empty());
+    ASSERT_TRUE(composed.layout);
+    EXPECT_EQ(composed.layout->monitors().size(), 2u);
 }
 
 TEST(ComposeLayout, AMonitorWithoutAPlaceIsLeftOut) {

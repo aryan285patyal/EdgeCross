@@ -69,7 +69,7 @@ export function LayoutScreen(): React.JSX.Element {
     setNote(null)
   }
   const save = (): void => {
-    void window.edgecross.setLayout(toPlacements(monitors)).then((answer) => {
+    void window.edgecross.setLayout(toPlacements(monitors, info.placements)).then((answer) => {
       if (answer.error) {
         setNote({ text: answer.error, tone: 'bad' })
         return

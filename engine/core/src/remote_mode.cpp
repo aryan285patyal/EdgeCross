@@ -172,12 +172,30 @@ void RemoteModeSwitch::set_locked(bool locked) {
 }
 
 void RemoteModeSwitch::allow(std::shared_ptr<const Layout> layout) {
-    leave_remote_mode();  // the pointer's place belongs to the old layout
+    // A new layout of the same devices, such as after a monitor was plugged in
+    // or unplugged (issue #13): the pointer stays on the monitor it is on. If
+    // that monitor is gone, it goes to another one of the same device, so it
+    // is never stranded; without one, control comes back here.
+    std::optional<CanvasPosition> pointer;
+    std::optional<CanvasPosition> local;
+    if (layout_ && layout) {
+        if (remote_pointer_) pointer = layout->carry_over(*layout_, *remote_pointer_);
+        if (!pointer && remote_) pointer = layout->centre_of(other_device);
+        if (local_monitor_ < layout_->monitors().size()) {
+            local = layout->carry_over(*layout_, {local_monitor_, layout_->monitors()[local_monitor_].at});
+        }
+    }
+    if (!pointer || !allowed_) leave_remote_mode();
     allowed_ = true;
     layout_ = std::move(layout);
-    remote_pointer_.reset();
-    const auto local = layout_ ? layout_->centre_of(this_device) : std::nullopt;
+    remote_pointer_ = pointer;
+    if (!local && layout_) local = layout_->centre_of(this_device);
     local_monitor_ = local ? local->monitor : 0;
+    if (remote_) {
+        // Its pixel may have changed with the monitors.
+        const Point pixel = layout_->pixel_at(*remote_pointer_);
+        forward(PositionEvent{pixel.x, pixel.y}, forwarded_motions_);
+    }
 }
 
 void RemoteModeSwitch::disallow() {
