@@ -14,6 +14,7 @@ public:
     StopRequest& operator=(const StopRequest&) = delete;
 
     [[nodiscard]] bool requested() const noexcept;
+    void request() noexcept;  // thread-safe
 };
 
 }  // namespace edgecross::app

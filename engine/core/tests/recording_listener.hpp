@@ -18,9 +18,11 @@ public:
         modes.push_back(false);
         left_at = at;
     }
+    void on_lock_changed(bool locked) override { locks.push_back(locked); }
     void forward(const InputEvent& event) override { events.push_back(event); }
 
     std::vector<bool> modes;
+    std::vector<bool> locks;
     std::optional<Point> entered_at;
     std::optional<Point> left_at;
     std::vector<InputEvent> events;

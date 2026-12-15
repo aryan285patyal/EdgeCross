@@ -1,0 +1,33 @@
+#pragma once
+
+#include <atomic>
+#include <string>
+#include <thread>
+
+#include "edgecross/core/json_rpc.hpp"
+#include "edgecross/ipc/server.hpp"
+#include "stop_request.hpp"
+
+namespace edgecross::app {
+
+// Serves the engine's local API on its own thread while it exists. Only one
+// engine can do that per user, so this also keeps a second one from starting.
+class LocalApi {
+public:
+    // Throws ipc::AlreadyRunning if another engine serves it. If serving fails
+    // later on, it requests a stop.
+    LocalApi(const std::string& endpoint, StopRequest& stop);
+    ~LocalApi();
+    LocalApi(const LocalApi&) = delete;
+    LocalApi& operator=(const LocalApi&) = delete;
+
+    [[nodiscard]] bool failed() const noexcept { return failed_.load(); }
+
+private:
+    core::JsonRpcDispatcher dispatcher_;
+    ipc::Server server_;
+    std::atomic<bool> failed_{false};
+    std::thread thread_;
+};
+
+}  // namespace edgecross::app

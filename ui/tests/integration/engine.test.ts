@@ -26,7 +26,7 @@ const engines: ChildProcess[] = []
 const clients: EngineClient[] = []
 
 async function startEngine(endpoint: string): Promise<ChildProcess> {
-  const engine = spawn(engineBin, ['--endpoint', endpoint], { stdio: ['ignore', 'pipe', 'pipe'] })
+  const engine = spawn(engineBin, ['--api-only', '--endpoint', endpoint], { stdio: ['ignore', 'pipe', 'pipe'] })
   engines.push(engine)
   let output = ''
   await new Promise<void>((resolve, reject) => {
@@ -98,7 +98,7 @@ describe('edgecross-engine local API', () => {
   it('refuses to start a second engine on the same endpoint', async () => {
     const endpoint = uniqueEndpoint()
     await startEngine(endpoint)
-    const second = spawn(engineBin, ['--endpoint', endpoint], { stdio: 'ignore' })
+    const second = spawn(engineBin, ['--api-only', '--endpoint', endpoint], { stdio: 'ignore' })
     const [code] = await once(second, 'exit')
     expect(code).toBe(2)
   })

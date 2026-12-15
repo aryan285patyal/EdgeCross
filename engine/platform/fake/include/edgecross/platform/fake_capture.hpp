@@ -29,6 +29,7 @@ public:
     void allow_remote_mode(std::shared_ptr<const core::Layout> layout) override;
     void disallow_remote_mode() override;
     void leave_remote_mode() override;
+    void set_locked(bool locked) override;
 
 private:
     core::Verdict decide(const core::InputEvent& event);
@@ -36,6 +37,7 @@ private:
 
     void on_enter_remote_mode(std::optional<core::Point> at) override;
     void on_leave_remote_mode(std::optional<core::Point> at) override;
+    void on_lock_changed(bool locked) override;
     void forward(const core::InputEvent& event) override;
 
     std::mutex mutex_;  // guards everything below

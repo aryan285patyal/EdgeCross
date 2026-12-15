@@ -86,7 +86,7 @@ Verdict RemoteModeSwitch::on_key(HidUsage usage, bool pressed) {
     keys_down_[usage] = pressed;
 
     if (usage == hid::scroll_lock) {
-        if (pressed && !scroll_lock_down_) locked_ = !locked_;
+        if (pressed && !scroll_lock_down_) set_locked(!locked_);
         scroll_lock_down_ = pressed;
         return count(Verdict::pass);
     }
@@ -164,6 +164,12 @@ void RemoteModeSwitch::move_remote_pointer(Point from, Point to) {
 }
 
 // ---------- Switching ----------
+
+void RemoteModeSwitch::set_locked(bool locked) {
+    if (locked == locked_) return;
+    locked_ = locked;
+    listener_.on_lock_changed(locked);
+}
 
 void RemoteModeSwitch::allow(std::shared_ptr<const Layout> layout) {
     leave_remote_mode();  // the pointer's place belongs to the old layout

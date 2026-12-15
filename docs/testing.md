@@ -18,6 +18,14 @@ It checks that input arrives in order and in the right place, that nothing stays
 held (also with random input and when either engine crashes), and that the
 engines reconnect. CI runs it on both systems for every pull request.
 
+```sh
+python tools/background_engine_test.py
+```
+
+This one checks the engine as it runs after the login: in the background, only
+once, and independent of the settings app
+([background-engine.md](background-engine.md)).
+
 `ENGINE_BIN` names the engine to test, if it is not this checkout's build.
 
 Windows may ask whether the engine may use the network, because the listening

@@ -19,6 +19,8 @@ test cases.
 
 Both sides accept an override for development and tests:
 `edgecross-engine --endpoint <path>` and `EDGECROSS_ENDPOINT=<path>` for the UI.
+With `--api-only` the engine shows no tray icon and runs no link, so tests never
+touch the real keyboard and mouse.
 
 ### Known limitation: shared Windows machines
 
@@ -55,9 +57,9 @@ Standard JSON-RPC codes: `-32700` parse error, `-32600` invalid request,
 
 | Code | Meaning |
 |------|---------|
-| 0 | Stopped normally (Ctrl+C, SIGINT, SIGTERM) |
+| 0 | Stopped normally (*Quit* in the tray, Ctrl+C, SIGINT, SIGTERM, the end of the session) |
 | 1 | Error |
-| 2 | Another engine already owns the endpoint |
+| 2 | Another engine already owns the endpoint (also with `--link`) |
 | 3 | `--inject-test`, `--link` on Linux: the remote control prompt was declined or not answered |
 | 4 | `--inject-test`, `--link` on Linux: remote control was stopped from GNOME |
 | 5 | `--inject-test`, `--link` on Linux: no portal, EIS connection or input devices |

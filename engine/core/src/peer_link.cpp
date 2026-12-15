@@ -54,6 +54,12 @@ void DeviceLink::send_monitors(const DeviceMonitors& monitors) {
     send_message(link_, message);
 }
 
+void DeviceLink::send_lock(bool locked) {
+    v1::StreamMessage message;
+    message.mutable_lock()->set_locked(locked);
+    send_message(link_, message);
+}
+
 void DeviceLink::end_session() {
     const bool was_ready = ready();
     session_.reset();

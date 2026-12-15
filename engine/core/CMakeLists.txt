@@ -18,7 +18,8 @@ add_library(edgecross_core
   src/input_link.cpp
   src/peer_link.cpp
   src/controller.cpp
-  src/controlled.cpp)
+  src/controlled.cpp
+  src/tray.cpp)
 add_library(edgecross::core ALIAS edgecross_core)
 
 target_include_directories(edgecross_core PUBLIC include)
@@ -45,7 +46,8 @@ if(EDGECROSS_BUILD_TESTS)
     tests/link_config_test.cpp
     tests/link_session_test.cpp
     tests/input_link_test.cpp
-    tests/control_test.cpp)
+    tests/control_test.cpp
+    tests/tray_test.cpp)
   target_link_libraries(edgecross_core_tests
     PRIVATE edgecross::core GTest::gtest_main edgecross_warnings)
   gtest_discover_tests(edgecross_core_tests)

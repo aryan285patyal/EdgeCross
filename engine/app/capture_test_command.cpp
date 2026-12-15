@@ -61,6 +61,7 @@ public:
     explicit QueueingListener(InputEventQueue& queue) : queue_(queue) {}
     void on_enter_remote_mode(std::optional<core::Point>) override {}
     void on_leave_remote_mode(std::optional<core::Point>) override {}
+    void on_lock_changed(bool) override {}
     void forward(const core::InputEvent& event) override { queue_.push(event); }
 
 private:

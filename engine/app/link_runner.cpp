@@ -8,7 +8,6 @@
 #include "edgecross/core/controller.hpp"
 #include "edgecross/net/quic_link.hpp"
 #include "edgecross/version.hpp"
-#include "exit_codes.hpp"
 
 namespace edgecross::app {
 
@@ -30,25 +29,26 @@ core::StatusReport status_printer() {
     };
 }
 
-int run_controller(const core::LinkConfig& config, const core::ConnectTo& peer, const ControllerPlatform& platform) {
+void run_controller(const core::LinkConfig& config, const core::ConnectTo& peer, const ControllerPlatform& platform,
+                    const LinkHost& host) {
     core::ControllerInbox inbox;
     net::QuicLink link(config, [&](core::LinkEvent event) { inbox.on_link_event(std::move(event)); });
     const std::unique_ptr<core::RemoteModeControl> capture = platform.start_capture(inbox);
     core::Controller controller({config.device_name, EDGECROSS_VERSION}, inbox, link, *capture, platform.monitors,
-                                config.layout, status_printer());
+                                config.layout, host.report, host.state_changed);
 
-    print_line("Connecting to " + peer.host + ", UDP port " + std::to_string(peer.port) + ".");
+    host.state_changed({});
+    host.report("Connecting to " + peer.host + ", UDP port " + std::to_string(peer.port) + ".");
     auto next_attempt = std::chrono::steady_clock::now();
-    while (!platform.stop_requested()) {
+    while (!host.stop_requested()) {
         if (const auto now = std::chrono::steady_clock::now(); !link.active() && now >= next_attempt) {
             link.connect();
             next_attempt = now + retry_interval;
         }
+        if (const auto locked = host.take_lock_request()) controller.set_locked(*locked);
         controller.run_once(50ms);
     }
     controller.stop();
-    print_line("Stopped.");
-    return exit_code::ok;
 }
 
 }  // namespace edgecross::app

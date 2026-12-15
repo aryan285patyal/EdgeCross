@@ -21,7 +21,7 @@ inline constexpr std::size_t controlled_inbox_capacity = 4096;
 class Controlled final : private DeviceLinkHandler {
 public:
     Controlled(DeviceInfo self, ControlledInbox& inbox, PeerLink& link, InputSink& sink, MonitorSource monitors,
-               StatusReport report);
+               StatusReport report, LinkStateReport state_report = [](const LinkState&) {});
 
     // Waits up to `wait` for something to happen, then handles everything
     // that is waiting. Exceptions from the sink pass through; call stop() then.
@@ -29,6 +29,10 @@ public:
 
     // Releases everything and closes the connection. Never throws.
     void stop(CloseReason reason) noexcept;
+
+    // Asks the controlling device to lock the pointer to the device it is on,
+    // or to unlock it. Does nothing while it is not connected.
+    void request_lock(bool locked);
 
 private:
     void on_ready(const DeviceInfo& peer) override;
@@ -40,6 +44,8 @@ private:
     InputReceiver receiver_;
     MonitorSource monitors_;
     DeviceLink link_;
+    LinkStateReport state_report_;
+    LinkState state_;
 };
 
 }  // namespace edgecross::core

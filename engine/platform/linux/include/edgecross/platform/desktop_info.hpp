@@ -16,4 +16,7 @@ struct DesktopInfo {
 
 [[nodiscard]] DesktopInfo read_desktop_info();
 
+// Whether GNOME's lock screen is shown. False if GNOME does not answer.
+[[nodiscard]] bool screen_locked();
+
 }  // namespace edgecross::platform

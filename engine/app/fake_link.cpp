@@ -16,7 +16,6 @@
 #include "edgecross/platform/fake_capture.hpp"
 #include "edgecross/platform/fake_desktop.hpp"
 #include "edgecross/version.hpp"
-#include "exit_codes.hpp"
 #include "link_runner.hpp"
 
 namespace edgecross::app {
@@ -60,6 +59,7 @@ public:
     }
     void disallow_remote_mode() override { capture_.disallow_remote_mode(); }
     void leave_remote_mode() override { capture_.leave_remote_mode(); }
+    void set_locked(bool locked) override { capture_.set_locked(locked); }
 
 private:
     platform::FakeCapture capture_;
@@ -68,16 +68,17 @@ private:
 
 core::DeviceMonitors fake_device_monitors() { return {platform::fake_monitors(), true}; }
 
-int control(const core::LinkConfig& config, const core::ConnectTo& peer) {
+void control(const core::LinkConfig& config, const core::ConnectTo& peer) {
     platform::EventPrinter printer(std::cout);
     std::atomic<bool> input_ended{false};
     const auto start_capture = [&](core::CaptureListener& listener) {
         return std::make_unique<ScriptedCapture>(listener, config.switching, printer, input_ended);
     };
-    return run_controller(config, peer, {start_capture, fake_device_monitors, [&] { return input_ended.load(); }});
+    run_controller(config, peer, {start_capture, fake_device_monitors},
+                   {[&] { return input_ended.load(); }, status_printer()});
 }
 
-int be_controlled(const core::LinkConfig& config, const core::ListenOn& listen) {
+void be_controlled(const core::LinkConfig& config, const core::ListenOn& listen) {
     platform::EventPrinter printer(std::cout);
     platform::FakeDesktop desktop(printer);
     core::ControlledInbox inbox(core::controlled_inbox_capacity);
@@ -89,15 +90,13 @@ int be_controlled(const core::LinkConfig& config, const core::ListenOn& listen) 
     const InputReader reader(input_ended, [](const std::string&) {});
     while (!input_ended.load()) controlled.run_once(10ms);
     controlled.stop(core::CloseReason::normal);
-    print_line("Stopped.");
-    return exit_code::ok;
 }
 
 }  // namespace
 
-int run_with_fake_input(const core::LinkConfig& config) {
+void run_with_fake_input(const core::LinkConfig& config) {
     if (const auto* peer = std::get_if<core::ConnectTo>(&config.role)) return control(config, *peer);
-    return be_controlled(config, std::get<core::ListenOn>(config.role));
+    be_controlled(config, std::get<core::ListenOn>(config.role));
 }
 
 }  // namespace edgecross::app

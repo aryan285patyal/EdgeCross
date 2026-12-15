@@ -17,6 +17,7 @@ message StreamMessage {
     Scroll scroll = 5;
     Key key = 6;
     MonitorInfo monitors = 7;
+    Lock lock = 8;
   }
 }
 
@@ -68,6 +69,13 @@ message Enter {
 // The sender took control back. The receiver releases every key and button
 // that is still held.
 message Leave {}
+
+// Whether the pointer stays on the device it is on. The controlling device
+// decides: it sends this after the handshake and after every change. The
+// controlled device sends it to ask for a change. Versions without it skip it.
+message Lock {
+  bool locked = 1;
+}
 
 enum Button {
   BUTTON_UNSPECIFIED = 0;

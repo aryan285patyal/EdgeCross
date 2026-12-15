@@ -32,6 +32,8 @@ public:
     // connected: the user's input would go nowhere. Also leaves remote mode.
     virtual void disallow_remote_mode() = 0;
     virtual void leave_remote_mode() = 0;
+    // Locks the pointer to the machine it is on, or unlocks it, like Scroll Lock.
+    virtual void set_locked(bool locked) = 0;
 };
 
 // Receives what the switch decides. Called on the capture thread, inside the
@@ -45,6 +47,7 @@ public:
     // `at` is where the pointer appears on this machine. Empty if it goes back
     // to where it was before remote mode.
     virtual void on_leave_remote_mode(std::optional<Point> at) = 0;
+    virtual void on_lock_changed(bool locked) = 0;
     // An event for the remote machine.
     virtual void forward(const InputEvent& event) = 0;
 };
@@ -110,9 +113,10 @@ public:
     void leave_remote_mode();
     [[nodiscard]] bool remote() const noexcept { return remote_; }
 
-    // Whether the pointer is locked to the current machine. Call once with the
+    // Whether the pointer is locked to the current machine. Call it with the
     // state of Scroll Lock at the start; key presses keep it up to date.
-    void set_locked(bool locked) noexcept { locked_ = locked; }
+    void set_locked(bool locked);
+    [[nodiscard]] bool locked() const noexcept { return locked_; }
 
     [[nodiscard]] CaptureStats stats() const;
 

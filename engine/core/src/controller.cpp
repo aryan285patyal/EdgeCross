@@ -5,9 +5,12 @@
 namespace edgecross::core {
 
 Controller::Controller(DeviceInfo self, ControllerInbox& inbox, PeerLink& link, RemoteModeControl& capture,
-                       MonitorSource monitors, std::optional<LayoutConfig> layout, StatusReport report)
+                       MonitorSource monitors, std::optional<LayoutConfig> layout, StatusReport report,
+                       LinkStateReport state_report)
     : name_(self.name), inbox_(inbox), capture_(capture), monitors_(std::move(monitors)), layout_(std::move(layout)),
-      sender_(link), link_(std::move(self), link, *this, std::move(report)) {
+      sender_(link), link_(std::move(self), link, *this, std::move(report)),
+      state_report_(std::move(state_report)) {
+    state_.locked = false;  // the capture tells about a lock at the start
     capture_.disallow_remote_mode();  // until the other device is connected
 }
 
@@ -30,9 +33,15 @@ void Controller::handle(const ControllerInbox::Event& event) {
     } else if (std::holds_alternative<ControllerInbox::Left>(event)) {
         if (sender_.active()) link_.report("This device has control again.");
         sender_.leave();
+        if (link_.ready()) set_phase(LinkState::Phase::connected);
+    } else if (const auto* lock = std::get_if<ControllerInbox::LockChanged>(&event)) {
+        state_.locked = lock->locked;
+        state_report_(state_);
+        if (link_.ready()) link_.send_lock(lock->locked);
     } else if (link_.ready()) {
         sender_.enter(std::get<ControllerInbox::Entered>(event).at, peer_exact_pointer_);
         link_.report("Controlling " + peer_name_ + ".");
+        set_phase(LinkState::Phase::controlling);
     } else {
         capture_.leave_remote_mode();  // the connection was lost at the same moment
     }
@@ -42,11 +51,20 @@ void Controller::on_ready(const DeviceInfo& peer) {
     peer_name_ = display_name(peer);
     link_.report_connected(peer);
     link_.send_monitors(monitors_());
+    link_.send_lock(*state_.locked);
+    set_phase(LinkState::Phase::connected);
+}
+
+void Controller::set_phase(LinkState::Phase phase) {
+    state_.phase = phase;
+    state_.peer = phase == LinkState::Phase::disconnected ? "" : peer_name_;
+    state_report_(state_);
 }
 
 // Only the controlling device sends input, so anything else is ignored.
 void Controller::on_message(const v1::StreamMessage& message) {
     if (message.has_monitors()) on_peer_monitors(from_wire(message.monitors()));
+    if (message.has_lock()) capture_.set_locked(message.lock().locked());
 }
 void Controller::on_message(const v1::DatagramMessage&) {}
 
@@ -68,6 +86,7 @@ void Controller::on_disconnected() {
     capture_.disallow_remote_mode();
     if (sender_.active()) link_.report("The connection was lost, so this device has control again.");
     sender_.reset();
+    set_phase(LinkState::Phase::disconnected);
 }
 
 }  // namespace edgecross::core

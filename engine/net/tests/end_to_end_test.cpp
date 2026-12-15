@@ -85,6 +85,7 @@ public:
     }
     void disallow_remote_mode() override { allowed_.store(false); }
     void leave_remote_mode() override { allowed_.store(false); }
+    void set_locked(bool) override {}
     bool wait_until_allowed(bool allowed, std::chrono::milliseconds timeout = 5s) const {
         const auto deadline = Clock::now() + timeout;
         while (allowed_.load() != allowed) {

@@ -27,6 +27,10 @@ class RecordingListener : public core::CaptureListener {
 public:
     void on_enter_remote_mode(std::optional<core::Point>) override {}
     void on_leave_remote_mode(std::optional<core::Point>) override {}
+    void on_lock_changed(bool locked) override {
+        const std::lock_guard lock(mutex_);
+        locks_.push_back(locked);
+    }
     void forward(const core::InputEvent& event) override {
         const std::lock_guard lock(mutex_);
         events_.push_back(event);
@@ -36,8 +40,14 @@ public:
         return events_;
     }
 
+    std::vector<bool> locks() {
+        const std::lock_guard lock(mutex_);
+        return locks_;
+    }
+
 private:
     std::mutex mutex_;
+    std::vector<bool> locks_;
     std::vector<core::InputEvent> events_;
 };
 
@@ -219,6 +229,24 @@ TEST_F(WindowsCaptureTest, PushingPastAnEdgeSwitchesAndComingBackPlacesTheCursor
     ASSERT_TRUE(eventually([&] { return !capture.remote(); }));
     EXPECT_LT(cursor().x, 400);
     EXPECT_NEAR(cursor().y, y, 3);
+}
+
+TEST_F(WindowsCaptureTest, LockingSwitchesTheScrollLockLightAndAskingTwiceChangesNothing) {
+    const auto light = [] {
+        BYTE keys[256]{};
+        GetKeyState(VK_SCROLL);  // brings this thread's copy of the keyboard up to date
+        GetKeyboardState(keys);
+        return (keys[VK_SCROLL] & 1) != 0;
+    };
+    const bool before = light();
+    RecordingListener listener;
+    platform::WindowsCapture capture(listener, test_options());
+    capture.set_locked(!before);
+    capture.set_locked(!before);
+    EXPECT_TRUE(eventually([&] { return listener.locks() == std::vector{!before}; }));
+    EXPECT_TRUE(eventually([&] { return light() == !before; }));
+    capture.set_locked(before);
+    EXPECT_TRUE(eventually([&] { return light() == before; }));
 }
 
 TEST_F(WindowsCaptureTest, HooksAnswerQuickly) {
