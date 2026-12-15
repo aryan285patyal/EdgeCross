@@ -29,6 +29,10 @@ void send_message(LinkTransport& transport, const v1::StreamMessage& message) {
     transport.send_stream(encode_frame(message.SerializeAsString()));
 }
 
+bool send_message(LinkTransport& transport, const v1::BulkMessage& message) {
+    return transport.send_bulk(encode_frame(message.SerializeAsString()));
+}
+
 LinkSession::LinkSession(DeviceInfo self, LinkTransport& transport, LinkSessionHandler& handler)
     : self_(std::move(self)), transport_(transport), handler_(handler) {}
 
@@ -61,6 +65,27 @@ std::optional<LinkError> LinkSession::on_stream_bytes(std::string_view bytes) {
     }
     if (decoder_.overflowed()) {
         return fail(CloseReason::protocol_error, "the other device sent a message that is too large");
+    }
+    return std::nullopt;
+}
+
+std::optional<LinkError> LinkSession::on_bulk_bytes(std::string_view bytes) {
+    if (state_ == State::failed) return LinkError{CloseReason::protocol_error, "the connection already failed", {}};
+
+    for (const std::string& frame : bulk_decoder_.push(bytes)) {
+        v1::BulkMessage message;
+        if (!message.ParseFromString(frame)) {
+            return fail(CloseReason::protocol_error, "the other device sent unreadable data");
+        }
+        if (message.message_case() == v1::BulkMessage::MESSAGE_NOT_SET) continue;  // added after this version
+        if (state_ == State::ready) {
+            handler_.on_message(message);
+        } else {
+            early_bulk_.push_back(std::move(message));
+        }
+    }
+    if (bulk_decoder_.overflowed()) {
+        return fail(CloseReason::protocol_error, "the other device sent data that is too large");
     }
     return std::nullopt;
 }
@@ -98,6 +123,7 @@ std::optional<LinkError> LinkSession::on_hello(const v1::StreamMessage& message)
     }
     state_ = State::ready;
     handler_.on_ready({hello.device_name(), hello.app_version(), hello.protocol_version()});
+    for (const v1::BulkMessage& early : std::exchange(early_bulk_, {})) handler_.on_message(early);
     return std::nullopt;
 }
 

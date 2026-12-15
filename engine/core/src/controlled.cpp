@@ -87,8 +87,13 @@ void Controlled::request_lock(bool locked) {
     if (link_.ready()) link_.send_lock(locked);  // the answer changes state_
 }
 
+void Controlled::on_message(const v1::BulkMessage& message) {
+    if (message.has_clipboard()) clipboard_.receive(message.clipboard());
+}
+
 void Controlled::on_ready(const DeviceInfo& peer) {
     peer_name_ = display_name(peer);
+    clipboard_.on_connected();
     link_.report_connected(peer);
     std::optional<Problem> problem;
     if (failed_) {
@@ -138,6 +143,7 @@ void Controlled::on_message(const v1::StreamMessage& message) {
         state_.phase = LinkState::Phase::controlled;
     } else if (message.has_leave()) {
         state_.phase = LinkState::Phase::connected;
+        clipboard_.send_if_changed(link_);
     } else if (message.has_lock()) {
         state_.locked = message.lock().locked();
     } else {

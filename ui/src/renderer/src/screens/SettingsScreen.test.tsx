@@ -16,6 +16,7 @@ const settings: SettingsInfo = {
     { name: 'Ubuntu', here: false, hotkey: 'Ctrl+Alt+2', speed: 1.5 }
   ],
   autostart: false,
+  shareClipboard: true,
   limits: { deadCorner: 200, minSpeed: 0.25, maxSpeed: 4 },
   problem: null
 }
@@ -54,6 +55,14 @@ describe('settings screen', () => {
     await userEvent.click(screen.getByRole('checkbox', { name: /Start EdgeCross/ }))
     expect(setSettings).toHaveBeenCalledWith({ lockKey: 'Pause' })
     expect(setSettings).toHaveBeenCalledWith({ autostart: true })
+  })
+
+  it('turns clipboard sharing off', async () => {
+    await open()
+    const box = screen.getByRole<HTMLInputElement>('checkbox', { name: /Share the clipboard/ })
+    expect(box.checked).toBe(true)
+    await userEvent.click(box)
+    expect(setSettings).toHaveBeenCalledWith({ shareClipboard: false })
   })
 
   it('saves a slider once it rests', async () => {

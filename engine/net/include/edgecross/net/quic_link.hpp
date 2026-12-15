@@ -17,7 +17,9 @@ namespace edgecross::net {
 // accepts any certificate, so that pairing can check it.
 //
 // Messages use one stream that the connecting side opens; pointer motion uses
-// QUIC datagrams.
+// QUIC datagrams. Bulk data such as the clipboard goes on a unidirectional
+// stream that each side opens when it first sends some, and that gives way to
+// the messages.
 class QuicLink final : public core::PeerLink {
 public:
     // Called on msquic's threads, one event at a time. It must return quickly
@@ -47,6 +49,7 @@ public:
     // Thread-safe.
     bool send_stream(std::string bytes) override;
     bool send_datagram(std::string bytes) override;
+    bool send_bulk(std::string bytes) override;
     void close(core::CloseReason reason) override;
 
 private:

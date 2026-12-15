@@ -74,6 +74,8 @@ void DeviceLink::handle(const LinkEvent& event) {
         }
     } else if (const auto* datagram = std::get_if<LinkDatagram>(&event.what)) {
         if (const auto sent_us = session_->on_datagram(datagram->bytes)) on_pong(*sent_us);
+    } else if (const auto* bulk = std::get_if<LinkBulkBytes>(&event.what)) {
+        if (const auto error = session_->on_bulk_bytes(bulk->bytes)) close(error->reason, error->message);
     }
 }
 
@@ -123,6 +125,16 @@ void DeviceLink::send_layout(const SharedLayout& layout) {
     v1::StreamMessage message;
     *message.mutable_layout() = to_wire(layout);
     send_message(link_, message);
+}
+
+bool DeviceLink::send_clipboard(const ClipboardContent& content) {
+    v1::BulkMessage message;
+    for (const ClipboardItem& item : content.items) {
+        v1::ClipboardItem& wire = *message.mutable_clipboard()->add_items();
+        wire.set_mime_type(item.mime_type);
+        wire.set_data(item.data);
+    }
+    return ready() && send_message(link_, message);
 }
 
 void DeviceLink::ping_if_due(std::chrono::steady_clock::time_point now) {

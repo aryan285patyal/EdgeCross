@@ -10,11 +10,13 @@
 
 #include "edgecross/core/controlled.hpp"
 #include "edgecross/core/controller.hpp"
+#include "fake_clipboard.hpp"
 #include "fake_input_sink.hpp"
 #include "fake_peer_link.hpp"
 
 using namespace edgecross::core;
 using namespace std::chrono_literals;
+using edgecross::core::testing::FakeClipboard;
 using edgecross::core::testing::FakeInputSink;
 using edgecross::core::testing::FakePeerLink;
 using Calls = std::vector<std::string>;
@@ -709,4 +711,157 @@ TEST(ControlVersions, BothDevicesNameTheOneToUpdate) {
     EXPECT_EQ(old_state.problem->title, "Update EdgeCross on this PC");
     ASSERT_TRUE(new_state.problem);
     EXPECT_EQ(new_state.problem->title, "Update EdgeCross on Windows");
+}
+
+// ---------- The shared clipboard (issue #37) ----------
+
+namespace {
+
+class ClipboardTest : public ControlTest {
+protected:
+    ClipboardTest() {
+        controller.set_clipboard(&windows_clipboard);
+        controlled.set_clipboard(&ubuntu_clipboard);
+        controller.set_notice_report([this](const Notice& notice) { windows_notices.push_back(notice); });
+        controlled.set_notice_report([this](const Notice& notice) { ubuntu_notices.push_back(notice); });
+        connect();
+    }
+    // Moves the cursor to the other device or back.
+    void switch_device() {
+        capture.press_hotkey();
+        run();
+    }
+    static ClipboardContent text(const std::string& value) { return {{{std::string(text_mime_type), value}}}; }
+
+    FakeClipboard windows_clipboard;
+    FakeClipboard ubuntu_clipboard;
+    std::vector<Notice> windows_notices;
+    std::vector<Notice> ubuntu_notices;
+};
+
+}  // namespace
+
+TEST_F(ClipboardTest, TheClipboardMovesWithTheCursorBothWays) {
+    windows_clipboard.copy_text("from Windows");
+    switch_device();
+    EXPECT_EQ(ubuntu_clipboard.writes, std::vector{text("from Windows")});
+    ubuntu_clipboard.copy_text("from Ubuntu");
+    switch_device();
+    EXPECT_EQ(windows_clipboard.writes, std::vector{text("from Ubuntu")});
+}
+
+TEST_F(ClipboardTest, OnlyWhatChangedSinceTheLastSwitchIsSent) {
+    windows_clipboard.copy_text("once");
+    switch_device();
+    switch_device();  // Ubuntu copied nothing
+    switch_device();
+    EXPECT_EQ(ubuntu_clipboard.writes.size(), 1u);
+    EXPECT_TRUE(windows_clipboard.writes.empty());
+    EXPECT_EQ(windows_clipboard.reads, 1);
+}
+
+TEST_F(ClipboardTest, WhatArrivedIsNotSentBack) {
+    windows_clipboard.copy_text("same");
+    switch_device();
+    ubuntu_clipboard.copy_text("same");  // copied again there: nothing new
+    switch_device();
+    EXPECT_TRUE(windows_clipboard.writes.empty());
+}
+
+TEST_F(ClipboardTest, ImagesAndTextTravelTogether) {
+    const ClipboardContent both{{{std::string(text_mime_type), "caption"}, {std::string(png_mime_type), "\x89PNG"}}};
+    windows_clipboard.copy({both});
+    switch_device();
+    EXPECT_EQ(ubuntu_clipboard.writes, std::vector{both});
+}
+
+TEST_F(ClipboardTest, SensitiveEmptyAndTooLargeContentIsNotSent) {
+    windows_clipboard.copy({text("password"), true});
+    switch_device();
+    switch_device();
+    windows_clipboard.copy({});
+    switch_device();
+    switch_device();
+    windows_clipboard.copy({{}, false, true});
+    switch_device();
+    EXPECT_TRUE(ubuntu_clipboard.writes.empty());
+}
+
+TEST_F(ClipboardTest, ContentTooLargeIsToldOnceForEachCopy) {
+    windows_clipboard.copy({{}, false, true});
+    switch_device();
+    switch_device();
+    switch_device();
+    ASSERT_EQ(windows_notices.size(), 1u);
+    EXPECT_EQ(windows_notices[0].title, "Clipboard not shared");
+    windows_clipboard.copy({{}, false, true});
+    switch_device();
+    switch_device();
+    EXPECT_EQ(windows_notices.size(), 2u);
+}
+
+TEST_F(ClipboardTest, TurnedOffNothingIsSentOrTaken) {
+    controller.set_clipboard_sharing(false);
+    windows_clipboard.copy_text("private");
+    switch_device();
+    EXPECT_TRUE(ubuntu_clipboard.writes.empty());
+    ubuntu_clipboard.copy_text("from Ubuntu");
+    switch_device();
+    EXPECT_TRUE(windows_clipboard.writes.empty());
+    controller.set_clipboard_sharing(true);
+    switch_device();
+    EXPECT_EQ(ubuntu_clipboard.writes, std::vector{text("private")});
+}
+
+TEST_F(ClipboardTest, ANewConnectionSendsTheClipboardAgain) {
+    windows_clipboard.copy_text("before");
+    switch_device();
+    switch_device();
+    windows_link.cut();
+    run();
+    connect();
+    switch_device();
+    EXPECT_EQ(ubuntu_clipboard.writes, (std::vector{text("before"), text("before")}));
+}
+
+TEST_F(ClipboardTest, ADeviceWithoutAClipboardSharesNothingButStillWorks) {
+    controlled.set_clipboard(nullptr);
+    windows_clipboard.copy_text("nobody takes it");
+    switch_device();
+    EXPECT_TRUE(ubuntu_clipboard.writes.empty());
+    EXPECT_TRUE(capture.switch_.remote());
+}
+
+TEST(ClipboardSync, TakesOnlyTheSharedFormatsOnceEach) {
+    FakeClipboard clipboard;
+    ClipboardSync sync;
+    sync.set_clipboard(&clipboard);
+    edgecross::v1::Clipboard message;
+    for (const char* type : {"text/html", "text/plain;charset=utf-8", "text/plain;charset=utf-8", "image/png"}) {
+        auto& item = *message.add_items();
+        item.set_mime_type(type);
+        item.set_data(type);
+    }
+    sync.receive(message);
+    ASSERT_EQ(clipboard.writes.size(), 1u);
+    EXPECT_EQ(clipboard.writes[0], (ClipboardContent{{{std::string(text_mime_type), "text/plain;charset=utf-8"},
+                                                     {std::string(png_mime_type), "image/png"}}}));
+    edgecross::v1::Clipboard only_html;
+    only_html.add_items()->set_mime_type("text/html");
+    sync.receive(only_html);
+    EXPECT_EQ(clipboard.writes.size(), 1u);
+}
+
+TEST(ClipboardSync, RefusesContentOverTheLimit) {
+    FakeClipboard clipboard;
+    ClipboardSync sync;
+    sync.set_clipboard(&clipboard);
+    edgecross::v1::Clipboard message;
+    for (const char* type : {"text/plain;charset=utf-8", "image/png"}) {
+        auto& item = *message.add_items();
+        item.set_mime_type(type);
+        item.set_data(std::string(max_clipboard_bytes / 2 + 1, 'x'));
+    }
+    sync.receive(message);
+    EXPECT_TRUE(clipboard.writes.empty());
 }

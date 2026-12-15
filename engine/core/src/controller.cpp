@@ -74,6 +74,7 @@ void Controller::handle(const ControllerInbox::Event& event) {
         if (link_.ready()) link_.send_lock(lock->locked);
     } else if (link_.ready()) {
         sender_.enter(std::get<ControllerInbox::Entered>(event).at, peer_exact_pointer_);
+        clipboard_.send_if_changed(link_);
         link_.report("Controlling " + peer_name_ + ".");
         set_phase(LinkState::Phase::controlling);
     } else {
@@ -83,6 +84,7 @@ void Controller::handle(const ControllerInbox::Event& event) {
 
 void Controller::on_ready(const DeviceInfo& peer) {
     peer_name_ = display_name(peer);
+    clipboard_.on_connected();
     if (!speeds_.empty()) set_switching(switching_, speeds_);  // the speed of this device
     link_.report_connected(peer);
     ours_ = monitors_();
@@ -97,6 +99,10 @@ void Controller::on_ready(const DeviceInfo& peer) {
         state_.problem.reset();
     }
     set_phase(LinkState::Phase::connected);
+}
+
+void Controller::on_message(const v1::BulkMessage& message) {
+    if (message.has_clipboard()) clipboard_.receive(message.clipboard());
 }
 
 void Controller::ask_peer_to_try_again() {

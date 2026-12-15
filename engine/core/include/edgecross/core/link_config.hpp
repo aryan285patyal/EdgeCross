@@ -46,6 +46,8 @@ struct LinkConfig {
     std::vector<std::vector<std::uint8_t>> peer_certificates;
     // A link file names the file with the one accepted certificate instead.
     std::filesystem::path peer_certificate;
+    // Whether this device shares its clipboard and takes the other's (issue #37).
+    bool share_clipboard = true;
 
     // Only on the device with the keyboard and mouse:
     std::optional<LayoutConfig> layout;
@@ -73,7 +75,7 @@ inline constexpr double max_speed = 4;
 
 // Reads the optional settings file of the background engine, which pairs
 // instead (docs/pairing.md, docs/settings.md): "device_name", "listen",
-// "layout", "hotkeys", "dead_corner", "lock_key" and "speed".
+// "layout", "hotkeys", "dead_corner", "lock_key", "speed" and "share_clipboard".
 // Without "listen", the role is ListenOn the default port; the engine decides
 // whether to listen. Throws std::invalid_argument like parse_link_config().
 [[nodiscard]] LinkConfig parse_link_settings(std::string_view json, const std::string& default_device_name);

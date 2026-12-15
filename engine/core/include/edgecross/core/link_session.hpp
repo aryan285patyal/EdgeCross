@@ -4,14 +4,16 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
+#include "edgecross/core/clipboard.hpp"
 #include "edgecross/core/frame.hpp"
 #include "edgecross/v1/peer.pb.h"
 
 namespace edgecross::core {
 
 // Raise this when older versions would misbehave with the new messages.
-inline constexpr std::uint32_t link_protocol_version = 2;
+inline constexpr std::uint32_t link_protocol_version = 3;
 
 struct DeviceInfo {
     std::string name;
@@ -39,17 +41,24 @@ enum class CloseReason : std::uint64_t {
 // A sentence for the user about a close the *other* device asked for.
 [[nodiscard]] std::string describe_peer_close(std::uint64_t code);
 
-// Sends bytes to the other device. Both return false when there is no
+// Sends bytes to the other device. All return false when there is no
 // connection; a datagram may also be lost on the way.
 class LinkTransport {
 public:
     virtual ~LinkTransport() = default;
     virtual bool send_stream(std::string bytes) = 0;
     virtual bool send_datagram(std::string bytes) = 0;
+    // Large data, on a stream of its own that gives way to the other one, so
+    // that it never holds up the keys. Transports without one return false.
+    virtual bool send_bulk(std::string bytes) {
+        (void)bytes;
+        return false;
+    }
 };
 
-// Sends one message on the stream, in the format LinkSession reads.
+// Sends one message, in the format LinkSession reads.
 void send_message(LinkTransport& transport, const v1::StreamMessage& message);
+bool send_message(LinkTransport& transport, const v1::BulkMessage& message);
 
 // Receives what a LinkSession lets through.
 class LinkSessionHandler {
@@ -59,6 +68,7 @@ public:
     virtual void on_ready(const DeviceInfo& peer) = 0;
     virtual void on_message(const v1::StreamMessage& message) = 0;
     virtual void on_message(const v1::DatagramMessage& message) = 0;
+    virtual void on_message(const v1::BulkMessage& message) { (void)message; }
 };
 
 struct LinkError {
@@ -73,6 +83,8 @@ struct LinkError {
 class LinkSession {
 public:
     static constexpr std::size_t max_message_size = 64 * 1024;
+    // The largest clipboard, and room for the message around it.
+    static constexpr std::size_t max_bulk_message_size = max_clipboard_bytes + 64 * 1024;
 
     LinkSession(DeviceInfo self, LinkTransport& transport, LinkSessionHandler& handler);
 
@@ -82,6 +94,9 @@ public:
     // Handles received bytes. If it returns an error, the connection must be
     // closed with that reason and nothing more is handled.
     std::optional<LinkError> on_stream_bytes(std::string_view bytes);
+    // The same for the other device's bulk stream. It may overtake the stream
+    // with the Hello, so messages before it wait for it.
+    std::optional<LinkError> on_bulk_bytes(std::string_view bytes);
     // Datagrams before the handshake and unreadable ones are ignored: they
     // can overtake the stream, and losing one is normal. Answers a Ping by
     // itself, and returns the number in a Pong instead of passing it on.
@@ -99,6 +114,8 @@ private:
     LinkTransport& transport_;
     LinkSessionHandler& handler_;
     FrameDecoder decoder_{max_message_size};
+    FrameDecoder bulk_decoder_{max_bulk_message_size};
+    std::vector<v1::BulkMessage> early_bulk_;  // before the Hello
     State state_ = State::waiting_for_hello;
 };
 

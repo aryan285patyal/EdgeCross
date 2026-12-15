@@ -20,7 +20,12 @@ public:
         datagrams.push_back(std::move(bytes));
         return true;
     }
+    bool send_bulk(std::string bytes) override {
+        bulk += bytes;
+        return true;
+    }
     std::string stream;
+    std::string bulk;
     std::vector<std::string> datagrams;
 };
 
@@ -29,7 +34,13 @@ public:
     void on_ready(const DeviceInfo& peer) override { ready.push_back(peer); }
     void on_message(const v1::StreamMessage& message) override { messages.push_back(message); }
     void on_message(const v1::DatagramMessage& message) override { datagrams.push_back(message); }
+    void on_message(const v1::BulkMessage& message) override {
+        bulk.push_back(message);
+        ready_when_bulk_arrived.push_back(!ready.empty());
+    }
     std::vector<DeviceInfo> ready;
+    std::vector<v1::BulkMessage> bulk;
+    std::vector<bool> ready_when_bulk_arrived;
     std::vector<v1::StreamMessage> messages;
     std::vector<v1::DatagramMessage> datagrams;
 };
@@ -203,4 +214,62 @@ TEST_F(LinkSessionTest, APingBeforeHelloIsNotAnswered) {
     ping.mutable_ping()->set_sent_us(1);
     EXPECT_EQ(session.on_datagram(ping.SerializeAsString()), std::nullopt);
     EXPECT_TRUE(transport.datagrams.empty());
+}
+
+namespace {
+
+std::string clipboard_frame(std::size_t size, const std::string& mime_type = "text/plain;charset=utf-8") {
+    v1::BulkMessage message;
+    v1::ClipboardItem& item = *message.mutable_clipboard()->add_items();
+    item.set_mime_type(mime_type);
+    item.set_data(std::string(size, 'x'));
+    return encode_frame(message.SerializeAsString());
+}
+
+}  // namespace
+
+TEST_F(LinkSessionTest, BulkDataArrivesInPartsAndAsLargeAsAClipboardMayBe) {
+    session.on_stream_bytes(hello_frame());
+    const std::string frame = clipboard_frame(max_clipboard_bytes);
+    for (std::size_t at = 0; at < frame.size(); at += 70'000) {
+        ASSERT_FALSE(session.on_bulk_bytes(std::string_view(frame).substr(at, 70'000)));
+    }
+    ASSERT_EQ(handler.bulk.size(), 1u);
+    EXPECT_EQ(handler.bulk[0].clipboard().items(0).data().size(), max_clipboard_bytes);
+}
+
+TEST_F(LinkSessionTest, BulkDataBeforeTheHelloWaitsForIt) {
+    ASSERT_FALSE(session.on_bulk_bytes(clipboard_frame(3)));
+    EXPECT_TRUE(handler.bulk.empty());
+    session.on_stream_bytes(hello_frame());
+    ASSERT_EQ(handler.bulk.size(), 1u);
+    EXPECT_EQ(handler.ready_when_bulk_arrived, std::vector<bool>{true});
+}
+
+TEST_F(LinkSessionTest, RefusesBulkDataThatIsTooLargeOrUnreadable) {
+    session.on_stream_bytes(hello_frame());
+    EXPECT_EQ(session.on_bulk_bytes(clipboard_frame(LinkSession::max_bulk_message_size))->reason,
+              CloseReason::protocol_error);
+    LinkSession other{DeviceInfo{"Windows", "0.1.0"}, transport, handler};
+    other.on_stream_bytes(hello_frame());
+    EXPECT_EQ(other.on_bulk_bytes(encode_frame("\xFF\xFF"))->reason, CloseReason::protocol_error);
+}
+
+TEST_F(LinkSessionTest, SendsBulkMessagesOnTheBulkStream) {
+    v1::BulkMessage message;
+    message.mutable_clipboard()->add_items()->set_data("copied");
+    EXPECT_TRUE(send_message(transport, message));
+    FrameDecoder decoder(1000);
+    const auto frames = decoder.push(transport.bulk);
+    ASSERT_EQ(frames.size(), 1u);
+    EXPECT_TRUE(transport.stream.empty());
+}
+
+TEST(LinkTransport, WithoutABulkStreamNothingIsSent) {
+    class StreamOnly final : public LinkTransport {
+    public:
+        bool send_stream(std::string) override { return true; }
+        bool send_datagram(std::string) override { return true; }
+    } transport;
+    EXPECT_FALSE(send_message(transport, v1::BulkMessage{}));
 }

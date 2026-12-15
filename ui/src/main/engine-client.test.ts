@@ -261,6 +261,7 @@ describe('EngineClient and pairing', () => {
     lockKeys: ['Scroll Lock', 'Pause', 'none'],
     devices: [{ name: 'Ubuntu', here: false, hotkey: 'Ctrl+Alt+2', speed: 1.5 }],
     autostart: false,
+    shareClipboard: true,
     limits: { deadCorner: 200, minSpeed: 0.25, maxSpeed: 4 },
     problem: null
   }

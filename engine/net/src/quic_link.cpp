@@ -89,6 +89,11 @@ struct SendBuffer {
     QUIC_BUFFER buffer{};
 };
 
+// Messages go before bulk data when both wait to be sent.
+constexpr std::uint16_t message_priority = 0xFFFF;
+constexpr std::uint16_t bulk_priority = 0x1000;
+constexpr std::uint32_t bulk_receive_window = 4 * 1024 * 1024;
+
 }  // namespace
 
 struct QuicLink::Impl {
@@ -99,6 +104,8 @@ struct QuicLink::Impl {
         explicit Connection(Impl& owner) : impl(owner) {}
         ~Connection() {
             if (stream != nullptr) impl.quic->StreamClose(stream);
+            if (bulk_out != nullptr) impl.quic->StreamClose(bulk_out);
+            if (bulk_in != nullptr) impl.quic->StreamClose(bulk_in);
             if (handle != nullptr) impl.quic->ConnectionClose(handle);
         }
         Connection(const Connection&) = delete;
@@ -108,6 +115,10 @@ struct QuicLink::Impl {
         std::uint64_t number = 0;
         HQUIC handle = nullptr;
         HQUIC stream = nullptr;  // set once, under impl.mutex
+        // This device's bulk stream, opened on first use. Under bulk_mutex.
+        HQUIC bulk_out = nullptr;
+        std::mutex bulk_mutex;
+        HQUIC bulk_in = nullptr;  // the other device's; only used by the callbacks
         std::shared_ptr<Connection> self;
 
         // Only used by the connection's callbacks, which msquic runs one at a time.
@@ -156,6 +167,11 @@ struct QuicLink::Impl {
         settings.IsSet.DatagramReceiveEnabled = TRUE;
         settings.PeerBidiStreamCount = listens ? 1 : 0;
         settings.IsSet.PeerBidiStreamCount = TRUE;
+        settings.PeerUnidiStreamCount = 1;  // the other device's bulk stream
+        settings.IsSet.PeerUnidiStreamCount = TRUE;
+        // Lets a clipboard image through quickly also over the internet.
+        settings.StreamRecvWindowUnidiDefault = bulk_receive_window;
+        settings.IsSet.StreamRecvWindowUnidiDefault = TRUE;
 
         const QUIC_BUFFER protocol = alpn_buffer();
         check(quic->ConfigurationOpen(registration, &protocol, 1, &settings, sizeof settings, nullptr,
@@ -284,7 +300,11 @@ struct QuicLink::Impl {
                 return on_peer_certificate(connection, event.PEER_CERTIFICATE_RECEIVED.Certificate);
             case QUIC_CONNECTION_EVENT_CONNECTED: on_connected(connection); break;
             case QUIC_CONNECTION_EVENT_PEER_STREAM_STARTED:
-                on_peer_stream(connection, event.PEER_STREAM_STARTED.Stream);
+                if ((event.PEER_STREAM_STARTED.Flags & QUIC_STREAM_OPEN_FLAG_UNIDIRECTIONAL) != 0) {
+                    on_peer_bulk_stream(connection, event.PEER_STREAM_STARTED.Stream);
+                } else {
+                    on_peer_stream(connection, event.PEER_STREAM_STARTED.Stream);
+                }
                 break;
             case QUIC_CONNECTION_EVENT_DATAGRAM_RECEIVED: {
                 const QUIC_BUFFER& data = *event.DATAGRAM_RECEIVED.Buffer;
@@ -365,6 +385,7 @@ struct QuicLink::Impl {
             return;
         }
         set_stream(connection, stream);
+        set_priority(stream, message_priority);
         if (QUIC_FAILED(quic->StreamStart(stream, QUIC_STREAM_START_FLAG_NONE))) {
             abort(connection, core::CloseReason::protocol_error);
             return;
@@ -380,7 +401,40 @@ struct QuicLink::Impl {
         }
         quic->SetCallbackHandler(stream, reinterpret_cast<void*>(&stream_callback), &connection);
         set_stream(connection, stream);
+        set_priority(stream, message_priority);
         emit(connection, opened(connection));
+    }
+
+    void on_peer_bulk_stream(Connection& connection, HQUIC stream) {
+        if (connection.bulk_in != nullptr || connection.stream == nullptr) {  // only one, and after the other
+            quic->StreamClose(stream);
+            abort(connection, core::CloseReason::protocol_error);
+            return;
+        }
+        connection.bulk_in = stream;
+        quic->SetCallbackHandler(stream, reinterpret_cast<void*>(&bulk_stream_callback), &connection);
+    }
+
+    void set_priority(HQUIC stream, std::uint16_t priority) {
+        (void)quic->SetParam(stream, QUIC_PARAM_STREAM_PRIORITY, sizeof priority, &priority);
+    }
+
+    // This device's bulk stream, opened if there is none yet.
+    HQUIC bulk_stream(Connection& connection) {
+        const std::lock_guard lock(connection.bulk_mutex);
+        if (connection.bulk_out != nullptr) return connection.bulk_out;
+        HQUIC stream = nullptr;
+        if (QUIC_FAILED(quic->StreamOpen(connection.handle, QUIC_STREAM_OPEN_FLAG_UNIDIRECTIONAL,
+                                         &bulk_stream_callback, &connection, &stream))) {
+            return nullptr;
+        }
+        set_priority(stream, bulk_priority);
+        if (QUIC_FAILED(quic->StreamStart(stream, QUIC_STREAM_START_FLAG_NONE))) {
+            quic->StreamClose(stream);
+            return nullptr;
+        }
+        connection.bulk_out = stream;
+        return stream;
     }
 
     void set_stream(Connection& connection, HQUIC stream) {
@@ -416,6 +470,27 @@ struct QuicLink::Impl {
                 connection.impl.abort(connection, core::CloseReason::protocol_error);
                 break;
             default: break;
+        }
+        return QUIC_STATUS_SUCCESS;
+    }
+
+    static QUIC_STATUS QUIC_API bulk_stream_callback(HQUIC, void* context, QUIC_STREAM_EVENT* event) {
+        auto& connection = *static_cast<Connection*>(context);
+        switch (event->Type) {
+            case QUIC_STREAM_EVENT_RECEIVE: {
+                std::string bytes;
+                bytes.reserve(static_cast<std::size_t>(event->RECEIVE.TotalBufferLength));
+                for (std::uint32_t i = 0; i < event->RECEIVE.BufferCount; ++i) {
+                    const QUIC_BUFFER& part = event->RECEIVE.Buffers[i];
+                    bytes.append(reinterpret_cast<const char*>(part.Buffer), part.Length);
+                }
+                if (!bytes.empty()) connection.impl.emit(connection, core::LinkBulkBytes{std::move(bytes)});
+                break;
+            }
+            case QUIC_STREAM_EVENT_SEND_COMPLETE:
+                delete static_cast<SendBuffer*>(event->SEND_COMPLETE.ClientContext);
+                break;
+            default: break;  // it ends with the connection
         }
         return QUIC_STATUS_SUCCESS;
     }
@@ -498,6 +573,23 @@ bool QuicLink::send_stream(std::string bytes) {
         const std::lock_guard lock(impl_->mutex);
         stream = connection->stream;
     }
+    if (stream == nullptr) return false;
+    auto buffer = std::make_unique<SendBuffer>(std::move(bytes));
+    if (QUIC_FAILED(impl_->quic->StreamSend(stream, &buffer->buffer, 1, QUIC_SEND_FLAG_NONE, buffer.get()))) {
+        return false;
+    }
+    (void)buffer.release();  // deleted on SEND_COMPLETE
+    return true;
+}
+
+bool QuicLink::send_bulk(std::string bytes) {
+    const auto connection = impl_->current_connection();
+    if (!connection) return false;
+    {
+        const std::lock_guard lock(impl_->mutex);
+        if (connection->stream == nullptr) return false;  // not open yet
+    }
+    HQUIC stream = impl_->bulk_stream(*connection);
     if (stream == nullptr) return false;
     auto buffer = std::make_unique<SendBuffer>(std::move(bytes));
     if (QUIC_FAILED(impl_->quic->StreamSend(stream, &buffer->buffer, 1, QUIC_SEND_FLAG_NONE, buffer.get()))) {

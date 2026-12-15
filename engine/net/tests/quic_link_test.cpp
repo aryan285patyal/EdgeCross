@@ -114,6 +114,25 @@ TEST_F(QuicLinkTest, CarriesStreamBytesAndDatagramsBothWays) {
     EXPECT_EQ(client.next<LinkDatagram>().value().bytes, "other way");
 }
 
+TEST_F(QuicLinkTest, CarriesBulkDataBothWaysWithoutHoldingUpMessages) {
+    Device client(connecting), server(listening);
+    open(client, server);
+    const std::string clipboard(10 * 1024 * 1024, 'c');
+    ASSERT_TRUE(client.link.send_bulk(clipboard));
+    ASSERT_TRUE(client.link.send_stream("key"));
+    // The key overtakes the clipboard, which arrives complete afterwards.
+    EXPECT_EQ(server.next<LinkStreamBytes>().value().bytes, "key");
+    std::string received;
+    while (received.size() < clipboard.size()) {
+        const auto part = server.next<LinkBulkBytes>(10s);
+        if (!part) break;
+        received += part->bytes;
+    }
+    EXPECT_EQ(received, clipboard);
+    ASSERT_TRUE(server.link.send_bulk("back"));
+    EXPECT_EQ(client.next<LinkBulkBytes>().value().bytes, "back");
+}
+
 TEST_F(QuicLinkTest, RefusesToConnectToADeviceWithAnotherCertificate) {
     Device server(test_config("stranger", "windows", ListenOn{port}));
     Device client(connecting);

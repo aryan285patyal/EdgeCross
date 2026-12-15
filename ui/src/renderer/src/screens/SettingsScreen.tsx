@@ -103,6 +103,20 @@ function EngineSettings(): React.JSX.Element {
           </p>
         </Card>
       )}
+      <Card title="Clipboard">
+        <label className="settings-check">
+          <input
+            type="checkbox"
+            checked={settings.shareClipboard}
+            onChange={(event) => void save({ shareClipboard: event.target.checked })}
+          />
+          <span>Share the clipboard with the other computer</span>
+        </label>
+        <p className="settings-note">
+          Text and pictures up to 10 MB go to the computer the pointer moves to. Passwords from password managers
+          stay here.
+        </p>
+      </Card>
       <Card title="Start">
         {settings.autostart === null ? (
           <p className="settings-note">EdgeCross cannot tell whether it starts when you sign in.</p>

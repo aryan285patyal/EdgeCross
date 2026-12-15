@@ -208,6 +208,7 @@ describe('parseSettings', () => {
       { name: 'Ubuntu', here: false, hotkey: 'Ctrl+Alt+2', speed: 0.5 }
     ],
     autostart: true,
+    shareClipboard: false,
     limits: { deadCorner: 200, minSpeed: 0.25, maxSpeed: 4 },
     problem: null
   }
@@ -220,6 +221,11 @@ describe('parseSettings', () => {
     const parsed = parseSettings({ ...settings, autostart: 'maybe', devices: [{ here: true }, ...settings.devices] })
     expect(parsed?.autostart).toBeNull()
     expect(parsed?.devices).toHaveLength(2)
+  })
+
+  it('shares the clipboard unless an engine says otherwise', () => {
+    const { shareClipboard: _, ...older } = settings
+    expect(parseSettings(older)?.shareClipboard).toBe(true)
   })
 
   it('refuses settings without the numbers the screen needs', () => {

@@ -213,6 +213,11 @@ settings folder: the background engine reads only settings from there.
     right place even if the motion before them was lost.
   - `Ping` and `Pong` datagrams measure the round trip once a second
     ([discovery.md](discovery.md#latency)).
+  - Large data, such as the clipboard ([clipboard.md](clipboard.md)), goes on
+    a unidirectional **bulk stream** that each PC opens when it first sends
+    some. It has the lowest priority, so keys and clicks overtake it, and a
+    message on it may be as large as 10 MB plus 64 KiB; on the other stream the
+    limit is 64 KiB.
 - **Layout.** All monitors are on one canvas measured in **millimetres**, so a
   cursor keeps its physical height when it crosses, whatever the resolutions and
   scaling. Each PC reports its own monitors when the PCs connect, and again
