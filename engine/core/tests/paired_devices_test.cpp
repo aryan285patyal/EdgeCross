@@ -73,3 +73,23 @@ TEST(DeviceAddressTest, FormatsWhatItParses) {
         EXPECT_EQ(format_device_address(parse_device_address(text)), text);
     }
 }
+
+TEST(FollowedAddress, ALocalAddressMovesWithTheDevice) {
+    EXPECT_EQ(followed_address({"192.168.1.5", 24850}, "192.168.1.9", 24850), (ConnectTo{"192.168.1.9", 24850}));
+    EXPECT_EQ(followed_address({"10.0.0.2", 24850}, "10.0.0.2", 24851), (ConnectTo{"10.0.0.2", 24851}));
+    EXPECT_EQ(followed_address({"172.20.0.1", 24850}, "169.254.3.4", 24850), (ConnectTo{"169.254.3.4", 24850}));
+}
+
+TEST(FollowedAddress, AnAddressThatDidNotChangeStays) {
+    EXPECT_EQ(followed_address({"192.168.1.5", 24850}, "192.168.1.5", 24850), std::nullopt);
+}
+
+TEST(FollowedAddress, NamesAndOtherNetworksStay) {
+    EXPECT_EQ(followed_address({"ubuntu-desk", 24850}, "192.168.1.9", 24850), std::nullopt);
+    EXPECT_EQ(followed_address({"100.101.102.103", 24850}, "192.168.1.9", 24850), std::nullopt);  // Tailscale
+    EXPECT_EQ(followed_address({"192.168.1.5", 24850}, "100.101.102.103", 24850), std::nullopt);
+    EXPECT_EQ(followed_address({"172.32.0.1", 24850}, "192.168.1.9", 24850), std::nullopt);
+    EXPECT_EQ(followed_address({"192.168.1.5", 24850}, "192.168.1.9", 0), std::nullopt);  // does not accept links
+    EXPECT_EQ(followed_address({"192.168.1.256", 24850}, "192.168.1.9", 24850), std::nullopt);
+    EXPECT_EQ(followed_address({"192.168.1", 24850}, "192.168.1.9", 24850), std::nullopt);
+}

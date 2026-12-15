@@ -225,17 +225,24 @@ class Engine:
         reader = threading.Thread(target=lambda: self.output.extend(process.stdout))
 
         def stop():
-            process.kill()
+            if process.poll() is None:
+                process.kill()
             process.wait(timeout=10)
             reader.join(timeout=10)
             process.stdout.close()
 
+        self.process = process
         test.addCleanup(stop)
         reader.start()
         deadline = time.monotonic() + 10
         while not any("listening on" in line for line in list(self.output)):
             test.assertLess(time.monotonic(), deadline, f"{name} did not start: {self.output}")
             time.sleep(0.02)
+
+    def stop(self):
+        """Ends the engine the way the end of the session does."""
+        self.process.send_signal(signal.SIGTERM)
+        self.process.wait(timeout=10)
 
     def call(self, method, params=None):
         message = {"jsonrpc": "2.0", "id": 1, "method": method, "params": params or {}}
@@ -256,6 +263,38 @@ class Engine:
 
     def paired_names(self):
         return [device["name"] for device in self.call("devices.list")["result"]["devices"]]
+
+
+def nearby(engine):
+    return engine.call("devices.nearby")["result"]
+
+
+# Linux only: on Windows the firewall would ask (docs/discovery.md).
+@unittest.skipIf(ON_WINDOWS, "Windows Firewall asks before an engine may use multicast")
+class DiscoveryTest(unittest.TestCase):
+    def test_two_engines_find_each_other_and_lose_each_other(self):
+        first = Engine(self, "First")
+        second = Engine(self, "Second")
+        deadline = time.monotonic() + 15
+        while True:
+            found = nearby(first)
+            self.assertIsNone(found["error"])
+            names = [device["name"] for device in found["devices"]]
+            if "Second" in names:
+                break
+            self.assertLess(time.monotonic(), deadline, f"First found {found}: {first.output}")
+            time.sleep(0.2)
+        device = next(device for device in found["devices"] if device["name"] == "Second")
+        self.assertFalse(device["paired"])
+        self.assertTrue(device["compatible"])
+        self.assertTrue(device["address"].endswith(f":{second.port}"), device)
+        self.assertNotIn("First", names)  # not itself
+
+        second.stop()  # says goodbye
+        deadline = time.monotonic() + 10
+        while "Second" in [device["name"] for device in nearby(first)["devices"]]:
+            self.assertLess(time.monotonic(), deadline, "Second is still listed after it stopped")
+            time.sleep(0.2)
 
 
 # Linux only: paired Windows engines would start capturing the real input.

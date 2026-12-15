@@ -136,7 +136,20 @@ message Key {
 message DatagramMessage {
   oneof message {
     PointerMotion motion = 1;
+    Ping ping = 2;
+    Pong pong = 3;
   }
+}
+
+// Measures the round trip: the receiver answers every Ping with a Pong that
+// carries the same number. Datagrams, so that it takes the pointer's path.
+// Versions without them skip them and never answer.
+message Ping {
+  uint64 sent_us = 1;  // when it was sent, on the sender's own clock
+}
+
+message Pong {
+  uint64 sent_us = 1;  // from the Ping
 }
 
 // Where the pointer is: an exact position, or the total movement since Enter if

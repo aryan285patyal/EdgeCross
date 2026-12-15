@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import type { EngineAnswer, EngineSnapshot, PairedDevice } from '@shared/engine-status'
+import type { EngineAnswer, EngineSnapshot, NearbyAnswer, NearbyDevice, PairedDevice } from '@shared/engine-status'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { DevicesScreen } from './DevicesScreen'
 
@@ -20,28 +20,83 @@ function snapshot(devices?: PairedDevice[], peer?: string): EngineSnapshot {
   }
 }
 
-let removeDevice: ReturnType<typeof vi.fn<(id: string) => Promise<EngineAnswer>>>
-let onPair: ReturnType<typeof vi.fn<() => void>>
+const nearbyUbuntu: NearbyDevice = {
+  id: 'n1',
+  name: 'Ubuntu',
+  ip: '192.168.1.30',
+  address: '192.168.1.30:24850',
+  paired: false,
+  compatible: true,
+  appVersion: '0.3.0'
+}
 
-async function open(shown: EngineSnapshot, answer: EngineAnswer = {}) {
+let removeDevice: ReturnType<typeof vi.fn<(id: string) => Promise<EngineAnswer>>>
+let onPair: ReturnType<typeof vi.fn<(address: string) => void>>
+
+async function open(
+  shown: EngineSnapshot,
+  answer: EngineAnswer = {},
+  nearby: NearbyAnswer = { devices: [] },
+  platform = 'linux'
+) {
   removeDevice = vi.fn(async (_id: string) => answer)
-  onPair = vi.fn<() => void>()
-  window.edgecross = { removeDevice } as never
+  onPair = vi.fn<(address: string) => void>()
+  window.edgecross = { removeDevice, nearbyDevices: vi.fn(async () => nearby), platform } as never
   await act(async () => render(<div id="workspace"><DevicesScreen snapshot={shown} onPair={onPair} /></div>))
 }
 
 afterEach(cleanup)
 
 describe('devices screen', () => {
-  it('leads to pairing while nothing is paired', async () => {
+  it('pairs a computer by its address', async () => {
     await open(snapshot([]))
-    await userEvent.click(screen.getByRole('button', { name: 'Pair a computer' }))
-    expect(onPair).toHaveBeenCalled()
+    await userEvent.click(screen.getByRole('button', { name: 'Add by address' }))
+    expect(onPair).toHaveBeenCalledWith('')
+  })
+
+  it('pairs a computer found on the network', async () => {
+    await open(snapshot([]), {}, { devices: [nearbyUbuntu] })
+    const found = within(await screen.findByRole('list', { name: 'Computers on this network' }))
+    expect(found.getByText('192.168.1.30')).toBeTruthy()
+    await userEvent.click(found.getByRole('button', { name: 'Pair' }))
+    expect(onPair).toHaveBeenCalledWith('192.168.1.30:24850')
+  })
+
+  it('lists only computers that are not paired yet as found', async () => {
+    await open(snapshot([ubuntu]), {}, { devices: [{ ...nearbyUbuntu, paired: true }] })
+    expect(await screen.findByText(/No other computer with EdgeCross yet/)).toBeTruthy()
+  })
+
+  it('says when a found computer runs a version that does not work with this one', async () => {
+    await open(snapshot([]), {}, { devices: [{ ...nearbyUbuntu, compatible: false, appVersion: '0.1.0' }] })
+    expect(await screen.findByText('EdgeCross 0.1.0 does not work with this one')).toBeTruthy()
+  })
+
+  it('says why it cannot look for computers', async () => {
+    await open(snapshot([]), {}, { devices: [], error: 'Cannot look for other devices: no network.' })
+    expect((await screen.findByRole('alert')).textContent).toBe('Cannot look for other devices: no network.')
+  })
+
+  it('explains the Windows firewall question on Windows only', async () => {
+    await open(snapshot([]), {}, { devices: [] }, 'win32')
+    expect(screen.getByText(/Windows asks whether EdgeCross may use the network/)).toBeTruthy()
+    cleanup()
+    await open(snapshot([]))
+    expect(screen.queryByText(/Windows asks whether EdgeCross may use the network/)).toBeNull()
+  })
+
+  it('shows the latency of the connected computer', async () => {
+    const laptop: PairedDevice = { id: 'c3', name: 'Laptop', connected: false, latencyMs: null }
+    await open(snapshot([{ ...ubuntu, connected: true, latencyMs: 2.34 }, laptop]))
+    const list = within(screen.getAllByRole('list')[0] as HTMLElement)
+    expect(list.getByText('Connected · 2.3 ms')).toBeTruthy()
+    expect(list.getByText('Not connected')).toBeTruthy()
   })
 
   it('lists the paired computers and which one is connected', async () => {
     await open(snapshot([ubuntu, { id: 'c3', name: 'Laptop' }], 'Ubuntu'))
-    const [first, second, ...rest] = screen.getAllByRole('listitem')
+    const paired = within(screen.getAllByRole('list')[0] as HTMLElement)
+    const [first, second, ...rest] = paired.getAllByRole('listitem')
     expect(rest).toHaveLength(0)
     expect(within(first as HTMLElement).getByText('Connected')).toBeTruthy()
     expect(within(first as HTMLElement).getByText('192.168.1.20:24850')).toBeTruthy()

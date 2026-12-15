@@ -1,4 +1,4 @@
-import type { EngineAnswer, EngineSnapshot, ThisDevice } from '../shared/engine-status'
+import type { EngineAnswer, EngineSnapshot, NearbyAnswer, ThisDevice } from '../shared/engine-status'
 import type { ThemeChoice } from '../shared/theme'
 
 export interface EdgeCrossApi {
@@ -10,6 +10,8 @@ export interface EdgeCrossApi {
   enterPairingCode(address: string, code: string): Promise<EngineAnswer>
   cancelPairing(): Promise<EngineAnswer>
   removeDevice(id: string): Promise<EngineAnswer>
+  nearbyDevices(): Promise<NearbyAnswer>
+  readonly platform: string
   getThisDevice(): Promise<ThisDevice>
   onShowScreen(listener: (screen: string) => void): () => void
   getTheme(): Promise<ThemeChoice>

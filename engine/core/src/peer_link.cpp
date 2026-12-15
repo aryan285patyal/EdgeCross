@@ -73,7 +73,7 @@ void DeviceLink::handle(const LinkEvent& event) {
             }
         }
     } else if (const auto* datagram = std::get_if<LinkDatagram>(&event.what)) {
-        session_->on_datagram(datagram->bytes);
+        if (const auto sent_us = session_->on_datagram(datagram->bytes)) on_pong(*sent_us);
     }
 }
 
@@ -119,8 +119,29 @@ void DeviceLink::send_try_again() {
     send_message(link_, message);
 }
 
+void DeviceLink::ping_if_due(std::chrono::steady_clock::time_point now) {
+    if (!ready() || now < next_ping_) return;
+    next_ping_ = now + ping_interval;
+    v1::DatagramMessage message;
+    message.mutable_ping()->set_sent_us(static_cast<std::uint64_t>(
+        std::chrono::duration_cast<std::chrono::microseconds>(now.time_since_epoch()).count()));
+    link_.send_datagram(message.SerializeAsString());
+}
+
+void DeviceLink::on_pong(std::uint64_t sent_us) {
+    const auto now = std::chrono::duration_cast<std::chrono::microseconds>(
+        std::chrono::steady_clock::now().time_since_epoch());
+    const auto sample = now - std::chrono::microseconds(sent_us);
+    // Not one of ours, or from before a restart of the clock.
+    if (sample < std::chrono::microseconds(0) || sample > std::chrono::seconds(10)) return;
+    // Smoothed like TCP's round-trip time, so that one late answer does not jump.
+    round_trip_ = round_trip_ ? (*round_trip_ * 7 + sample) / 8 : sample;
+}
+
 void DeviceLink::end_session() {
     const bool was_ready = ready();
+    next_ping_ = {};
+    round_trip_.reset();
     session_.reset();
     if (was_ready) handler_.on_disconnected();
 }

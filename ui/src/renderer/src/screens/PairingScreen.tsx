@@ -1,13 +1,20 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import type { EngineAnswer, EngineSnapshot, PairingInfo, ThisDevice } from '@shared/engine-status'
+import type { EngineAnswer, EngineSnapshot, NearbyDevice, PairingInfo, ThisDevice } from '@shared/engine-status'
 import { Button } from '../components/Button'
 import { Card } from '../components/Card'
 import { StatusBadge } from '../components/StatusBadge'
 import { TextField } from '../components/TextField'
+import { useNearbyDevices } from '../hooks'
 import './PairingScreen.css'
 
+interface PairingScreenProps {
+  snapshot: EngineSnapshot
+  /** The other computer's address to start with, such as one found on the network. */
+  address?: string
+}
+
 /** Pairs this computer with another one: one shows a code, the other enters it (docs/pairing.md). */
-export function PairingScreen({ snapshot }: { snapshot: EngineSnapshot }): React.JSX.Element {
+export function PairingScreen({ snapshot, address = '' }: PairingScreenProps): React.JSX.Element {
   const { status } = snapshot
   if (status.state !== 'connected') {
     return (
@@ -23,10 +30,10 @@ export function PairingScreen({ snapshot }: { snapshot: EngineSnapshot }): React
       </Card>
     )
   }
-  return <Pairing pairing={status.pairing} />
+  return <Pairing pairing={status.pairing} address={address} />
 }
 
-function Pairing({ pairing }: { pairing: PairingInfo }): React.JSX.Element {
+function Pairing({ pairing, address }: { pairing: PairingInfo; address: string }): React.JSX.Element {
   const [refusal, setRefusal] = useState<string | null>(null)
   const run = (request: () => Promise<EngineAnswer>): void => {
     setRefusal(null)
@@ -100,15 +107,28 @@ function Pairing({ pairing }: { pairing: PairingInfo }): React.JSX.Element {
               </Button>
             </div>
           </Card>
-          <EnterCode onEnter={(address, code) => run(() => window.edgecross.enterPairingCode(address, code))} />
+          <EnterCode
+            initialAddress={address}
+            onEnter={(entered, code) => run(() => window.edgecross.enterPairingCode(entered, code))}
+          />
           {note}
         </>
       )
   }
 }
 
-function EnterCode({ onEnter }: { onEnter: (address: string, code: string) => void }): React.JSX.Element {
-  const [address, setAddress] = useState('')
+function EnterCode({
+  initialAddress,
+  onEnter
+}: {
+  initialAddress: string
+  onEnter: (address: string, code: string) => void
+}): React.JSX.Element {
+  const [address, setAddress] = useState(initialAddress)
+  const nearby = useNearbyDevices(true)
+  const picks = (nearby?.devices ?? []).filter(
+    (device): device is NearbyDevice & { address: string } => !device.paired && device.address !== undefined
+  )
   const [code, setCode] = useState('')
   const submit = (event: FormEvent): void => {
     event.preventDefault()
@@ -124,6 +144,16 @@ function EnterCode({ onEnter }: { onEnter: (address: string, code: string) => vo
           value={address}
           onChange={(event) => setAddress(event.target.value)}
         />
+        {picks.length > 0 ? (
+          <div className="pairing-picks" role="group" aria-label="Found on this network">
+            <span className="muted">Found on this network:</span>
+            {picks.map((device) => (
+              <Button key={device.id} onClick={() => setAddress(device.address)}>
+                {device.name}
+              </Button>
+            ))}
+          </div>
+        ) : null}
         <TextField
           label="Code"
           hint="6 digits"

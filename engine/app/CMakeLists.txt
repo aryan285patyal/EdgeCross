@@ -13,6 +13,7 @@ add_executable(edgecross_engine
   local_api.cpp
   paired_store.cpp
   pairing_runner.cpp
+  discovery_runner.cpp
   real_link.cpp
   settings_app.cpp
   stop_request.cpp)

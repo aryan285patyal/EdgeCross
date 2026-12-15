@@ -45,6 +45,9 @@ public:
     // or to unlock it. Does nothing while it is not connected.
     void request_lock(bool locked);
 
+    // The round trip to the other device, measured while connected.
+    [[nodiscard]] std::optional<std::chrono::microseconds> round_trip() const { return link_.round_trip(); }
+
 private:
     void on_ready(const DeviceInfo& peer) override;
     void on_message(const v1::StreamMessage& message) override;

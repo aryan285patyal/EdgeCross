@@ -1,5 +1,6 @@
 #pragma once
 
+#include <chrono>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -121,8 +122,15 @@ public:
     void send_problem(ProblemKind kind, bool solved);
     void send_try_again();
 
+    // Sends a Ping once a second while connected. Call it often.
+    void ping_if_due(std::chrono::steady_clock::time_point now);
+    // The round trip to the other device and back, smoothed; unknown while
+    // not connected and with versions that do not answer Pings.
+    [[nodiscard]] std::optional<std::chrono::microseconds> round_trip() const { return round_trip_; }
+
 private:
     void end_session();
+    void on_pong(std::uint64_t sent_us);
 
     DeviceInfo self_;
     PeerLink& link_;
@@ -132,6 +140,10 @@ private:
     std::uint64_t connection_ = 0;         // the one session_ belongs to
     std::uint64_t closed_connection_ = 0;  // the last one closed by us; already reported
     std::uint64_t dropped_ = 0;            // lost events already dealt with
+    std::chrono::steady_clock::time_point next_ping_{};
+    std::optional<std::chrono::microseconds> round_trip_;
 };
+
+inline constexpr std::chrono::seconds ping_interval{1};
 
 }  // namespace edgecross::core

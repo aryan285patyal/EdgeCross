@@ -103,14 +103,33 @@ Anything else is refused with `-32602` and a sentence for the user, such as
 
 ```json
 → {"jsonrpc":"2.0","id":6,"method":"devices.list"}
-← {"jsonrpc":"2.0","id":6,"result":{"devices":[{"id":"3f9a0c1d2e4b5a69","name":"Ubuntu","address":"192.168.1.20:24850"}]}}
+← {"jsonrpc":"2.0","id":6,"result":{"devices":[{"id":"3f9a0c1d2e4b5a69","name":"Ubuntu","address":"192.168.1.20:24850","connected":true,"latencyMs":2.3}]}}
 → {"jsonrpc":"2.0","id":7,"method":"devices.remove","params":{"id":"3f9a0c1d2e4b5a69"}}
 ← {"jsonrpc":"2.0","id":7,"result":{}}
 ```
 
 The newest paired device comes last. `id` is the start of the SHA-256 of its
-certificate. `address` is there only if this device connects to it. An unknown
-`id` is refused with `-32602`.
+certificate. `address` is there only if this device connects to it.
+`connected` says whether the link shares with it now; `latencyMs` is the round
+trip to it in milliseconds while connected, or `null` if it is not known (not
+connected, or a version without `Ping`). An unknown `id` is refused with
+`-32602`.
+
+### `devices.nearby`
+
+The PCs that discovery found ([discovery.md](discovery.md)). Starts discovery if
+it does not run yet; on Windows, the first time makes the firewall ask, so the
+settings app calls it only while it shows the Devices or Pairing screen.
+
+```json
+→ {"jsonrpc":"2.0","id":8,"method":"devices.nearby"}
+← {"jsonrpc":"2.0","id":8,"result":{"devices":[{"id":"3f9a0c1d2e4b5a69","name":"Ubuntu","ip":"192.168.1.20","address":"192.168.1.20:24850","paired":true,"appVersion":"0.3.0","compatible":true}],"error":null}}
+```
+
+`address` is for `pairing.enterCode`; it is missing if the PC does not accept
+pairing. `compatible` is false if its link protocol differs, so the two could
+pair but not share. `error` is a sentence for the user when discovery cannot
+work, such as when port 5353 cannot be used.
 
 ### `engine.prove`
 

@@ -7,10 +7,12 @@ import { createConnection, type Socket } from 'node:net'
 import {
   parseDevices,
   parseLink,
+  parseNearby,
   parsePairing,
   parseProblem,
   type EngineStatus,
-  type FixAction
+  type FixAction,
+  type NearbyAnswer
 } from '../shared/engine-status'
 import { LineDecoder } from './line-decoder'
 
@@ -182,6 +184,11 @@ export class EngineClient extends EventEmitter<{ status: [EngineStatus] }> {
   }
   removeDevice(id: string): Promise<void> {
     return this.act('devices.remove', { id })
+  }
+
+  /** The computers discovery found (docs/discovery.md). Starts discovery in the engine if needed. */
+  async nearbyDevices(): Promise<NearbyAnswer> {
+    return parseNearby(await this.request('devices.nearby'))
   }
 
   /** Asks the engine to do something, then shows the result without waiting for the next poll. */

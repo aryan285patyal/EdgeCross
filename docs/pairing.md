@@ -18,8 +18,9 @@ You need the engine running on both PCs ([background-engine.md](background-engin
 
 Either PC can show the code. The Windows PC connects to Ubuntu, so it needs
 Ubuntu's address: it remembers the address it typed, or the address Ubuntu
-came from. If Ubuntu's address changes, pair again. Discovery (issue #11) will
-find PCs on the network by themselves.
+came from. Discovery finds PCs on the same network by itself, fills in their
+address, and follows Ubuntu when its local address changes
+([discovery.md](discovery.md)).
 
 If Ubuntu's firewall is on, allow the port: `sudo ufw allow 24850/udp`. Pairing
 uses the same port as the link.

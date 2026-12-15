@@ -167,7 +167,9 @@ void run_link(const core::LinkConfig& config, const LinkHost& host) {
                 if (const auto locked = host.take_lock_request()) controlled.request_lock(*locked);
                 controlled.run_once(10ms);  // returns as soon as something arrived
                 injector->process_events_for(0ms);
+                host.round_trip(controlled.round_trip());
             }
+            host.round_trip(std::nullopt);
             controlled.stop(host.stop_reason());
             injector->process_events_for(100ms);  // let the last releases arrive
             return;

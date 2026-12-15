@@ -72,6 +72,9 @@ public:
     // running as administrator is in front. Both devices show it.
     void set_capture_blocked(bool blocked);
 
+    // The round trip to the other device, measured while connected.
+    [[nodiscard]] std::optional<std::chrono::microseconds> round_trip() const { return link_.round_trip(); }
+
 private:
     void handle(const ControllerInbox::Event& event);
     void on_ready(const DeviceInfo& peer) override;

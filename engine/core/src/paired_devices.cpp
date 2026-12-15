@@ -1,6 +1,8 @@
 #include "edgecross/core/paired_devices.hpp"
 
 #include <algorithm>
+#include <array>
+#include <charconv>
 #include <nlohmann/json.hpp>
 #include <stdexcept>
 #include <utility>
@@ -75,6 +77,45 @@ std::optional<PairedDevice> remove_paired_device(std::vector<PairedDevice>& devi
     PairedDevice removed = std::move(*found);
     devices.erase(found);
     return removed;
+}
+
+namespace {
+
+// The four numbers of a dotted IPv4 address.
+std::optional<std::array<int, 4>> ipv4_parts(const std::string& text) {
+    std::array<int, 4> parts{};
+    std::size_t at = 0;
+    for (std::size_t i = 0; i < parts.size(); ++i) {
+        if (i > 0) {
+            if (at >= text.size() || text[at] != '.') return std::nullopt;
+            ++at;
+        }
+        const char* begin = text.data() + at;
+        const auto [end, error] = std::from_chars(begin, text.data() + text.size(), parts[i]);
+        if (error != std::errc() || end == begin || end - begin > 3 || parts[i] > 255) return std::nullopt;
+        at = static_cast<std::size_t>(end - text.data());
+    }
+    if (at != text.size()) return std::nullopt;
+    return parts;
+}
+
+bool in_local_network(const std::string& text) {
+    const auto parts = ipv4_parts(text);
+    if (!parts) return false;
+    const auto [a, b, c, d] = *parts;
+    (void)c;
+    (void)d;
+    return a == 10 || (a == 172 && b >= 16 && b <= 31) || (a == 192 && b == 168) || (a == 169 && b == 254);
+}
+
+}  // namespace
+
+std::optional<ConnectTo> followed_address(const ConnectTo& stored, const std::string& heard_ip,
+                                          std::uint16_t heard_port) {
+    if (heard_port == 0 || !in_local_network(stored.host) || !in_local_network(heard_ip)) return std::nullopt;
+    ConnectTo heard{heard_ip, heard_port};
+    if (heard == stored) return std::nullopt;
+    return heard;
 }
 
 }  // namespace edgecross::core

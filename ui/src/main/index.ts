@@ -2,7 +2,7 @@
 import { hostname, networkInterfaces } from 'node:os'
 import { join } from 'node:path'
 import { app, BrowserWindow, ipcMain, nativeTheme, shell, type WebContents } from 'electron'
-import { trustedLinkPrefix, type EngineSnapshot } from '../shared/engine-status'
+import { trustedLinkPrefix, type EngineSnapshot, type NearbyAnswer } from '../shared/engine-status'
 import { deskColor, isThemeChoice } from '../shared/theme'
 import { EngineClient, EngineError } from './engine-client'
 import { defaultEndpoint } from './endpoint'
@@ -148,6 +148,17 @@ function handlePairing(): void {
   ipcMain.handle('pairing:cancel', () => answer(() => engine.cancelPairing()))
   ipcMain.handle('devices:remove', (_event, id: unknown) => answer(() => engine.removeDevice(String(id))))
   ipcMain.handle('device:this', () => thisDevice())
+  ipcMain.handle('devices:nearby', async (): Promise<NearbyAnswer> => {
+    try {
+      return await engine.nearbyDevices()
+    } catch (error) {
+      // Engines from before discovery do not know the method.
+      if (error instanceof EngineError) {
+        return { devices: [], error: 'This engine cannot look for other computers. Update EdgeCross on this computer.' }
+      }
+      return { devices: [], error: 'The engine did not answer. Check that it runs.' }
+    }
+  })
 }
 
 function handleWindowControls(): void {

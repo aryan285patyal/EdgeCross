@@ -24,3 +24,11 @@
 .paired-devices li .button {
   margin-left: auto;
 }
+
+.devices-note {
+  margin: 0;
+  padding: 10px 12px;
+  border-left: 3px solid var(--accent);
+  border-radius: var(--radius-small);
+  background: var(--field);
+}
