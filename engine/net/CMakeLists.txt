@@ -11,7 +11,8 @@ target_link_libraries(edgecross_net
   PRIVATE msquic OpenSSL::Crypto edgecross_warnings)
 if(WIN32)
   target_compile_definitions(edgecross_net PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
-  target_link_libraries(edgecross_net PRIVATE ws2_32 iphlpapi)
+  # ntdll: msquic's QuicAddrToString() calls RtlIpv4/6AddressToStringExA.
+  target_link_libraries(edgecross_net PRIVATE ws2_32 iphlpapi ntdll)
 endif()
 
 if(EDGECROSS_BUILD_TESTS)
