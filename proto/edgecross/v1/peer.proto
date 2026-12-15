@@ -20,6 +20,7 @@ message StreamMessage {
     Lock lock = 8;
     Problem problem = 9;
     TryAgain try_again = 10;
+    LayoutUpdate layout = 11;
   }
 }
 
@@ -94,6 +95,23 @@ enum ProblemKind {
   PROBLEM_KIND_REMOTE_CONTROL_STOPPED = 2;
   PROBLEM_KIND_REMOTE_CONTROL_UNAVAILABLE = 3;
   PROBLEM_KIND_CAPTURE_BLOCKED = 4;
+}
+
+// Where the user put every monitor, as edited in the layout editor
+// (docs/layout.md). Each device sends its layout after the handshake and after
+// every change. The receiver keeps the newer one, so the newest edit wins.
+// Versions without it skip it.
+message LayoutUpdate {
+  repeated LayoutPlacement placements = 1;
+  uint64 edited_at_ms = 2;  // when, in milliseconds since 1970 (UTC)
+  string edited_by = 3;     // the device it was edited on; breaks ties
+}
+
+message LayoutPlacement {
+  string device = 1;   // its name, as in Hello
+  string monitor = 2;  // as in Monitor.name
+  double x_mm = 3;     // top-left corner on the canvas
+  double y_mm = 4;
 }
 
 // Asks the receiver to start sharing again after a Problem, as its own "Try

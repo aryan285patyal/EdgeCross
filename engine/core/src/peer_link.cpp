@@ -119,6 +119,12 @@ void DeviceLink::send_try_again() {
     send_message(link_, message);
 }
 
+void DeviceLink::send_layout(const SharedLayout& layout) {
+    v1::StreamMessage message;
+    *message.mutable_layout() = to_wire(layout);
+    send_message(link_, message);
+}
+
 void DeviceLink::ping_if_due(std::chrono::steady_clock::time_point now) {
     if (!ready() || now < next_ping_) return;
     next_ping_ = now + ping_interval;

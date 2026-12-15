@@ -9,6 +9,7 @@
 #include "edgecross/core/link_config.hpp"
 #include "edgecross/core/peer_link.hpp"
 #include "edgecross/core/remote_mode.hpp"
+#include "edgecross/core/shared_layout.hpp"
 
 namespace edgecross::app {
 
@@ -43,6 +44,12 @@ struct LinkHost {
     // The round trip to the other device, often; unknown while not connected.
     std::function<void(std::optional<std::chrono::microseconds>)> round_trip =
         [](std::optional<std::chrono::microseconds>) {};
+    // What the link learns for the layout editor (docs/layout.md).
+    core::LayoutEvents layout_events = {};
+    // Returns the shared layout once after it changed, and at the start.
+    std::function<std::optional<core::SharedLayout>()> take_layout = [] {
+        return std::optional<core::SharedLayout>();
+    };
 };
 
 // What run_controller() needs from the platform.

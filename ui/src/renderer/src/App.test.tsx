@@ -36,6 +36,8 @@ function fakeApi(snapshot: EngineSnapshot, theme: ThemeChoice) {
       removeDevice: vi.fn(async (_id: string) => ({})),
       getThisDevice: vi.fn(async () => ({ name: 'desk', addresses: ['192.168.1.20'] })),
       nearbyDevices: vi.fn(async () => ({ devices: [] })),
+      getLayout: vi.fn(async () => ({ devices: [], placements: [], editedAt: null, editedBy: null })),
+      setLayout: vi.fn(async () => ({})),
       platform: 'linux',
       onShowScreen: vi.fn((listener: typeof onShowScreen) => {
         onShowScreen = listener

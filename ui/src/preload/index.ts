@@ -1,7 +1,14 @@
 // Runs in the sandboxed renderer before the page loads. Exposes a minimal,
 // typed API instead of giving the page access to Node or Electron.
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
-import type { EngineAnswer, EngineSnapshot, NearbyAnswer, ThisDevice } from '../shared/engine-status'
+import type {
+  EngineAnswer,
+  EngineSnapshot,
+  LayoutAnswer,
+  NearbyAnswer,
+  Placement,
+  ThisDevice
+} from '../shared/engine-status'
 import type { ThemeChoice } from '../shared/theme'
 
 /** Calls `listener` with every message on `channel`. Returns an unsubscribe function. */
@@ -29,6 +36,10 @@ const api = {
     ipcRenderer.invoke('pairing:enter-code', address, code),
   cancelPairing: (): Promise<EngineAnswer> => ipcRenderer.invoke('pairing:cancel'),
   removeDevice: (id: string): Promise<EngineAnswer> => ipcRenderer.invoke('devices:remove', id),
+  /** The monitors of every paired computer and where they are (docs/layout.md). */
+  getLayout: (): Promise<LayoutAnswer> => ipcRenderer.invoke('layout:get'),
+  /** Saves the layout here and shares it with the paired computers. */
+  setLayout: (placements: Placement[]): Promise<EngineAnswer> => ipcRenderer.invoke('layout:set', placements),
   /** The computers found on the network; starts looking if the engine does not yet (docs/discovery.md). */
   nearbyDevices: (): Promise<NearbyAnswer> => ipcRenderer.invoke('devices:nearby'),
   /** "win32", "linux", ...: some explanations differ. */

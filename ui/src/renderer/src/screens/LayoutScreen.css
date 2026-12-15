@@ -1,9 +1,119 @@
 .layout-canvas {
-  display: grid;
-  place-items: center;
   justify-self: stretch;
-  padding: 40px 24px;
   border-radius: var(--radius-small);
-  background: var(--field);
-  color: var(--control-line);
+  background:
+    radial-gradient(circle, var(--line) 1px, transparent 1.5px) 0 0 / 18px 18px,
+    var(--field);
+  user-select: none;
+  touch-action: none;
+}
+
+.layout-canvas svg {
+  display: block;
+  width: 100%;
+  height: 360px;
+}
+
+/* One color per computer: this computer in the accent color. */
+[data-device-index='0'] {
+  --device: var(--accent);
+}
+[data-device-index='1'] {
+  --device: var(--ok);
+}
+[data-device-index='2'] {
+  --device: var(--wait);
+}
+[data-device-index='3'] {
+  --device: var(--bad);
+}
+
+.layout-monitor {
+  cursor: grab;
+  outline: none;
+}
+
+.layout-monitor rect {
+  fill: color-mix(in srgb, var(--device) 14%, var(--card));
+  stroke: color-mix(in srgb, var(--device) 70%, var(--card));
+  stroke-width: 3px;
+  vector-effect: non-scaling-stroke;
+  transition: fill 120ms ease;
+}
+
+.layout-monitor:hover rect {
+  fill: color-mix(in srgb, var(--device) 22%, var(--card));
+}
+
+.layout-monitor:focus-visible rect {
+  stroke: var(--ink);
+  stroke-width: 4px;
+}
+
+.layout-monitor[data-dragged] {
+  cursor: grabbing;
+}
+.layout-monitor[data-dragged] rect {
+  fill: color-mix(in srgb, var(--device) 26%, var(--card));
+  filter: drop-shadow(0 6px 10px rgb(0 0 0 / 25%));
+}
+
+.layout-monitor text {
+  fill: var(--ink);
+  font-family: var(--font);
+  font-weight: 600;
+  text-anchor: middle;
+  pointer-events: none;
+}
+
+.layout-monitor .layout-monitor-name {
+  fill: var(--muted);
+  font-family: var(--font-mono);
+  font-weight: 400;
+}
+
+/* Where the pointer crosses to the other computer. */
+.layout-crossing {
+  stroke: var(--ink);
+  stroke-width: 6px;
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
+  pointer-events: none;
+}
+
+.layout-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--text-small);
+}
+
+.layout-legend li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.layout-swatch {
+  width: 12px;
+  height: 12px;
+  border: 2px solid var(--device);
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--device) 20%, transparent);
+}
+
+.layout-note[data-tone='ok'] {
+  color: var(--ok);
+}
+.layout-note[data-tone='bad'] {
+  color: var(--bad);
+}
+
+.layout-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
 }

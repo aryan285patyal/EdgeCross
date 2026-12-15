@@ -43,6 +43,11 @@ void Controlled::fail(ProblemKind kind) noexcept {
     }
 }
 
+void Controlled::share_layout(const SharedLayout& layout) {
+    shared_layout_ = layout;
+    if (link_.ready()) link_.send_layout(layout);
+}
+
 void Controlled::request_lock(bool locked) {
     if (link_.ready()) link_.send_lock(locked);  // the answer changes state_
 }
@@ -58,6 +63,7 @@ void Controlled::on_ready(const DeviceInfo& peer) {
     } else {
         link_.send_monitors(monitors_());
     }
+    if (shared_layout_) link_.send_layout(*shared_layout_);
     state_ = {LinkState::Phase::connected, peer_name_, std::nullopt, std::move(problem)};
     state_report_(state_);
 }
@@ -87,6 +93,8 @@ void Controlled::on_message(const v1::StreamMessage& message) {
         return;
     }
     if (message.has_problem()) return on_peer_problem(message.problem());
+    if (message.has_layout()) return layout_events_.received(from_wire(message.layout()));
+    if (message.has_monitors()) return layout_events_.peer_monitors(peer_name_, from_wire(message.monitors()));
     if (failed_) return;  // nothing can be replayed
     receiver_.handle(message);
     if (message.has_enter()) {

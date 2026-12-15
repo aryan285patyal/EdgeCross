@@ -131,6 +131,26 @@ pairing. `compatible` is false if its link protocol differs, so the two could
 pair but not share. `error` is a sentence for the user when discovery cannot
 work, such as when port 5353 cannot be used.
 
+### `layout.get` and `layout.set`
+
+The monitor layout for the Layout screen ([layout.md](layout.md)). Only the
+background engine answers them.
+
+```json
+→ {"jsonrpc":"2.0","id":9,"method":"layout.get"}
+← {"jsonrpc":"2.0","id":9,"result":{"devices":[{"name":"Windows","here":true,"connected":false,"monitors":[{"name":"DISPLAY1","width":2560,"height":1600,"widthMm":301,"heightMm":188}]},{"name":"Ubuntu","here":false,"connected":true,"monitors":[]}],"placements":[{"device":"Windows","monitor":"DISPLAY1","x":0,"y":0}],"editedAt":1765787445000,"editedBy":"Windows"}}
+→ {"jsonrpc":"2.0","id":10,"method":"layout.set","params":{"placements":[{"device":"Windows","monitor":"DISPLAY1","x":0,"y":0},{"device":"Ubuntu","monitor":"DP-1","x":301,"y":-100}]}}
+← {"jsonrpc":"2.0","id":10,"result":{}}
+```
+
+- `devices` lists this PC first, then each paired PC. `monitors` is empty for a
+  PC whose monitors are not known yet: it was never connected.
+- `width` and `height` are pixels; `widthMm` and `heightMm` the visible area.
+- Placements are the top-left corners in millimetres. `editedAt` (milliseconds
+  since 1970) and `editedBy` are null for a layout never edited.
+- `layout.set` saves the layout and shares it. It is refused with `-32602` and
+  a sentence for the user if a monitor is placed twice or two monitors overlap.
+
 ### `engine.prove`
 
 Shows that the engine runs as the same user (see

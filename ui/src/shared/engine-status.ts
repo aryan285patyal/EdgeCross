@@ -175,3 +175,71 @@ export function parseNearby(value: unknown): NearbyAnswer {
   if (typeof value.error === 'string') answer.error = value.error
   return answer
 }
+
+/** A monitor as the layout editor gets it; docs/layout.md. */
+export interface LayoutMonitor {
+  name: string
+  /** In the device's desktop pixels. */
+  width: number
+  height: number
+  /** The visible area. */
+  widthMm: number
+  heightMm: number
+}
+
+export interface LayoutDevice {
+  name: string
+  /** This computer. */
+  here: boolean
+  /** The other computer, while the two are connected. */
+  connected: boolean
+  /** Empty for a computer that was never connected. */
+  monitors: LayoutMonitor[]
+}
+
+/** Where a monitor is on the shared canvas: its top-left corner in millimetres. */
+export interface Placement {
+  device: string
+  monitor: string
+  x: number
+  y: number
+}
+
+export interface LayoutInfo {
+  devices: LayoutDevice[]
+  placements: Placement[]
+  /** Milliseconds since 1970; null if the layout was never edited. */
+  editedAt: number | null
+  editedBy: string | null
+}
+
+export type LayoutAnswer = LayoutInfo | { error: string }
+
+const finite = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value)
+
+/** The result of layout.get, or null if it makes no sense. Entries that make no sense are left out. */
+export function parseLayout(value: unknown): LayoutInfo | null {
+  if (!isRecord(value) || !Array.isArray(value.devices) || !Array.isArray(value.placements)) return null
+  const devices = value.devices.flatMap((entry: unknown): LayoutDevice[] => {
+    if (!isRecord(entry) || typeof entry.name !== 'string' || !Array.isArray(entry.monitors)) return []
+    const monitors = entry.monitors.flatMap((m: unknown): LayoutMonitor[] => {
+      if (!isRecord(m) || typeof m.name !== 'string') return []
+      const { width, height, widthMm, heightMm } = m
+      if (!finite(width) || !finite(height) || !finite(widthMm) || !finite(heightMm)) return []
+      if (widthMm <= 0 || heightMm <= 0) return []
+      return [{ name: m.name, width, height, widthMm, heightMm }]
+    })
+    return [{ name: entry.name, here: entry.here === true, connected: entry.connected === true, monitors }]
+  })
+  const placements = value.placements.flatMap((entry: unknown): Placement[] => {
+    if (!isRecord(entry) || typeof entry.device !== 'string' || typeof entry.monitor !== 'string') return []
+    if (!finite(entry.x) || !finite(entry.y)) return []
+    return [{ device: entry.device, monitor: entry.monitor, x: entry.x, y: entry.y }]
+  })
+  return {
+    devices,
+    placements,
+    editedAt: finite(value.editedAt) ? value.editedAt : null,
+    editedBy: typeof value.editedBy === 'string' ? value.editedBy : null
+  }
+}

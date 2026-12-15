@@ -150,6 +150,45 @@ TEST_F(ControlTest, PushingPastTheEdgeControlsTheOtherDeviceAndComingBackRelease
     EXPECT_TRUE(contains(windows_reports, "This device has control again"));
 }
 
+TEST_F(ControlTest, ANewLayoutIsUsedWithoutConnectingAgain) {
+    connect();
+    // Ubuntu moves to the left of Windows.
+    controller.share_layout({{{{"Windows", "DISPLAY1", {0, 0}}, {"Ubuntu", "DP-1", {-500, 0}}}}, 5, "Windows"});
+    capture.switch_.on_motion({2999, 1000}, {3009, 1000});
+    run();
+    EXPECT_FALSE(capture.switch_.remote());  // the right edge leads nowhere now
+    capture.switch_.on_motion({1, 1000}, {-9, 1000});
+    run();
+    EXPECT_TRUE(capture.switch_.remote());
+}
+
+TEST_F(ControlTest, BothDevicesShareTheirLayoutAndSeeTheOthersMonitors) {
+    std::vector<SharedLayout> at_windows;
+    std::vector<SharedLayout> at_ubuntu;
+    std::vector<std::string> monitors_at_windows;
+    std::vector<std::string> monitors_at_ubuntu;
+    controller.set_layout_events({[&](const std::string& device, const DeviceMonitors& monitors) {
+                                      monitors_at_windows.push_back(device + " " + monitors.monitors.at(0).name);
+                                  },
+                                  [&](const SharedLayout& layout) { at_windows.push_back(layout); }});
+    controlled.set_layout_events({[&](const std::string& device, const DeviceMonitors& monitors) {
+                                      monitors_at_ubuntu.push_back(device + " " + monitors.monitors.at(0).name);
+                                  },
+                                  [&](const SharedLayout& layout) { at_ubuntu.push_back(layout); }});
+    const SharedLayout old_one{{{{"Windows", "DISPLAY1", {0, 0}}, {"Ubuntu", "DP-1", {300, 0}}}}, 1, "Windows"};
+    controller.share_layout(old_one);  // before the connection: sent on connecting
+
+    connect();
+    EXPECT_EQ(at_ubuntu, std::vector<SharedLayout>{old_one});
+    EXPECT_EQ(monitors_at_windows, std::vector<std::string>{"Ubuntu DP-1"});
+    EXPECT_EQ(monitors_at_ubuntu, std::vector<std::string>{"Windows DISPLAY1"});
+
+    const SharedLayout edited_on_ubuntu{{{{"Windows", "DISPLAY1", {0, 0}}, {"Ubuntu", "DP-1", {300, 50}}}}, 2, "Ubuntu"};
+    controlled.share_layout(edited_on_ubuntu);
+    run();
+    EXPECT_EQ(at_windows, std::vector<SharedLayout>{edited_on_ubuntu});
+}
+
 TEST_F(ControlTest, ADeviceThatCannotPlaceItsPointerGetsMovement) {
     ubuntu_monitors.exact_pointer = false;
     connect();

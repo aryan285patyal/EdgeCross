@@ -45,6 +45,11 @@ public:
     // or to unlock it. Does nothing while it is not connected.
     void request_lock(bool locked);
 
+    // For the layout editor (docs/layout.md).
+    void set_layout_events(LayoutEvents events) { layout_events_ = std::move(events); }
+    // Gives the other device this layout, now and after every new connection.
+    void share_layout(const SharedLayout& layout);
+
     // The round trip to the other device, measured while connected.
     [[nodiscard]] std::optional<std::chrono::microseconds> round_trip() const { return link_.round_trip(); }
 
@@ -66,6 +71,8 @@ private:
     std::string peer_name_;
     std::optional<ProblemKind> failed_;
     bool try_again_ = false;
+    LayoutEvents layout_events_;
+    std::optional<SharedLayout> shared_layout_;
 };
 
 }  // namespace edgecross::core

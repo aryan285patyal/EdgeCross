@@ -7,12 +7,15 @@ import { createConnection, type Socket } from 'node:net'
 import {
   parseDevices,
   parseLink,
+  parseLayout,
   parseNearby,
   parsePairing,
   parseProblem,
   type EngineStatus,
   type FixAction,
-  type NearbyAnswer
+  type LayoutInfo,
+  type NearbyAnswer,
+  type Placement
 } from '../shared/engine-status'
 import { LineDecoder } from './line-decoder'
 
@@ -184,6 +187,17 @@ export class EngineClient extends EventEmitter<{ status: [EngineStatus] }> {
   }
   removeDevice(id: string): Promise<void> {
     return this.act('devices.remove', { id })
+  }
+
+  /** The layout editor's view (docs/layout.md). Throws EngineError if the engine has no layout editor. */
+  async getLayout(): Promise<LayoutInfo> {
+    const layout = parseLayout(await this.request('layout.get'))
+    if (!layout) throw new EngineError('The engine sent a layout that makes no sense.')
+    return layout
+  }
+  /** Saves and shares the layout. Throws EngineError with a sentence for the user, such as for overlaps. */
+  setLayout(placements: Placement[]): Promise<void> {
+    return this.act('layout.set', { placements })
   }
 
   /** The computers discovery found (docs/discovery.md). Starts discovery in the engine if needed. */

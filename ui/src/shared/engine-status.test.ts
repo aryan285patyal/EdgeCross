@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { parseDevices, parseLink, parseNearby, parsePairing, parseProblem } from './engine-status'
+import { parseDevices, parseLayout, parseLink, parseNearby, parsePairing, parseProblem } from './engine-status'
 
 const problem = {
   kind: 'update-this-device',
@@ -137,5 +137,54 @@ describe('parseNearby', () => {
   it('passes on why the engine cannot look', () => {
     expect(parseNearby({ devices: [], error: 'no network' })).toEqual({ devices: [], error: 'no network' })
     expect(parseNearby('junk').devices).toEqual([])
+  })
+})
+
+describe('parseLayout', () => {
+  it('reads the devices, their monitors and the placements, and leaves out what makes no sense', () => {
+    const layout = parseLayout({
+      devices: [
+        {
+          name: 'Windows',
+          here: true,
+          monitors: [
+            { name: 'DISPLAY1', width: 2560, height: 1440, widthMm: 600, heightMm: 340 },
+            { name: 'broken', width: 2560, height: 1440, widthMm: 0, heightMm: 340 }
+          ]
+        },
+        { name: 'Ubuntu', connected: true, monitors: [] },
+        { monitors: [] }
+      ],
+      placements: [
+        { device: 'Windows', monitor: 'DISPLAY1', x: 0, y: -12.5 },
+        { device: 'Windows', monitor: 'DISPLAY2', x: 'left', y: 0 }
+      ],
+      editedAt: 1765700000000,
+      editedBy: 'Ubuntu'
+    })
+    expect(layout).toEqual({
+      devices: [
+        {
+          name: 'Windows',
+          here: true,
+          connected: false,
+          monitors: [{ name: 'DISPLAY1', width: 2560, height: 1440, widthMm: 600, heightMm: 340 }]
+        },
+        { name: 'Ubuntu', here: false, connected: true, monitors: [] }
+      ],
+      placements: [{ device: 'Windows', monitor: 'DISPLAY1', x: 0, y: -12.5 }],
+      editedAt: 1765700000000,
+      editedBy: 'Ubuntu'
+    })
+  })
+
+  it('has no edit time for a layout never edited, and nothing for an answer without lists', () => {
+    expect(parseLayout({ devices: [], placements: [], editedAt: null })).toEqual({
+      devices: [],
+      placements: [],
+      editedAt: null,
+      editedBy: null
+    })
+    expect(parseLayout({ devices: [] })).toBeNull()
   })
 })

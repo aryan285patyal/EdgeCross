@@ -72,6 +72,12 @@ public:
     // running as administrator is in front. Both devices show it.
     void set_capture_blocked(bool blocked);
 
+    // For the layout editor (docs/layout.md).
+    void set_layout_events(LayoutEvents events) { layout_events_ = std::move(events); }
+    // Gives the other device this layout, now and after every new connection.
+    // From now on, switching uses it too, if it places any monitor.
+    void share_layout(const SharedLayout& layout);
+
     // The round trip to the other device, measured while connected.
     [[nodiscard]] std::optional<std::chrono::microseconds> round_trip() const { return link_.round_trip(); }
 
@@ -85,6 +91,7 @@ private:
     void on_peer_problem(const v1::Problem& problem);
     void show_problem(std::optional<Problem> problem);
     void on_peer_monitors(const DeviceMonitors& theirs);
+    void apply_layout();
     void set_phase(LinkState::Phase phase);
 
     const std::string name_;
@@ -98,6 +105,9 @@ private:
     LinkState state_;
     std::string peer_name_;
     bool peer_exact_pointer_ = false;
+    std::optional<DeviceMonitors> peer_monitors_;  // while connected
+    LayoutEvents layout_events_;
+    std::optional<SharedLayout> shared_layout_;
     bool capture_blocked_ = false;
 };
 
