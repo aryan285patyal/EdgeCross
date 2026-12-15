@@ -176,13 +176,16 @@ function handlePairing(): void {
       return await engine.getSettings()
     } catch (error) {
       // Engines from before the Settings screen do not know the method.
-      if (error instanceof EngineError) return { error: 'This engine has no settings yet. Update EdgeCross on this computer.' }
+      if (error instanceof EngineError) {
+        return { error: 'This engine has no settings yet. Update EdgeCross on this computer.' }
+      }
       return { error: 'The engine did not answer. Check that it runs.' }
     }
   })
-  ipcMain.handle('settings:set', (_event, changes: unknown) =>
-    answer(() => engine.setSettings(typeof changes === 'object' && changes !== null ? (changes as SettingsChanges) : {}))
-  )
+  ipcMain.handle('settings:set', (_event, changes: unknown) => {
+    const asked = typeof changes === 'object' && changes !== null ? (changes as SettingsChanges) : {}
+    return answer(() => engine.setSettings(asked))
+  })
   ipcMain.handle('devices:nearby', async (): Promise<NearbyAnswer> => {
     try {
       return await engine.nearbyDevices()
