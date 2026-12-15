@@ -48,7 +48,9 @@ cd ui && npm ci && npm run build
 npx electron-builder --linux deb --publish never           # or: --win msi
 ```
 
-The installer is in `ui/dist`.
+The installer is in `ui/dist`. Its icon comes from `ui/build-resources`
+(`icon.ico` for Windows, `icon.png` for Ubuntu); `python3 tools/make_icon.py`
+draws both. The `.msi` cannot be built without the `.ico`.
 
 ## Hardware checklist
 
