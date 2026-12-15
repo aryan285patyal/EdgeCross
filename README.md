@@ -5,9 +5,9 @@ past the edge of one screen and it appears on the next machine.
 
 > **Status:** early development (v0.0.1). A Windows PC's keyboard and mouse
 > control an Ubuntu PC, switching at the screen edge or with a hotkey
-> ([how to try it](docs/link.md)). The engine runs in the background with a
-> [tray icon](docs/background-engine.md). Pairing and the desktop UI for it arrive in
-> the next milestones. See the
+> ([how to try it](docs/link.md)), once the two PCs are
+> [paired with a 6-digit code](docs/pairing.md). The engine runs in the background
+> with a [tray icon](docs/background-engine.md). See the
 > [issues](https://github.com/aryan285patyal/EdgeCross/issues) for the plan and
 > [docs/DESIGN.md](docs/DESIGN.md) for the design.
 
@@ -56,7 +56,8 @@ start it whenever you sign in.
 To test two engines on one computer without hardware, or to measure the delay,
 see [docs/testing.md](docs/testing.md).
 
-To control an Ubuntu PC from a Windows PC, see [docs/link.md](docs/link.md).
+To control an Ubuntu PC from a Windows PC, pair them
+([docs/pairing.md](docs/pairing.md)), then see [docs/link.md](docs/link.md).
 When something goes wrong, both PCs say what and offer a fix: see
 [docs/problems.md](docs/problems.md).
 To check that EdgeCross can control an Ubuntu desktop, see
@@ -106,6 +107,9 @@ npm run build && ENGINE_BIN=<path to edgecross-engine> npm run test:smoke
   in) can be controlled.
 - The monitor layout is written by hand in a file that is read when EdgeCross
   starts. See [docs/link.md](docs/link.md#limits-for-now).
+- PCs do not find each other yet: pairing needs the other PC's address, and the
+  Windows PC must be paired again when Ubuntu's address changes
+  ([docs/pairing.md](docs/pairing.md)).
 - Ctrl+Alt+Del, the lock screen, UAC prompts and apps running as administrator
   stay on Windows. See [docs/windows-capture.md](docs/windows-capture.md#known-limitations).
 

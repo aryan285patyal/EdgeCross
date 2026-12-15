@@ -33,18 +33,19 @@ std::uint16_t parse_port(std::string_view text) {
     int port = 0;
     const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), port);
     if (error != std::errc() || end != text.data() + text.size()) {
-        throw std::invalid_argument("the port in \"connect\" is not a number");
+        throw std::invalid_argument("the port in the address is not a number");
     }
     return checked_port(port);
 }
 
-// "host", "host:port", "[ipv6]", "[ipv6]:port" or a bare IPv6 address.
-ConnectTo parse_address(std::string_view address) {
+}  // namespace
+
+ConnectTo parse_device_address(std::string_view address) {
     ConnectTo result;
     std::string_view rest;
     if (address.starts_with('[')) {
         const auto close = address.find(']');
-        if (close == std::string_view::npos) throw std::invalid_argument("\"connect\" has a [ without a ]");
+        if (close == std::string_view::npos) throw std::invalid_argument("the address has a [ without a ]");
         result.host = address.substr(1, close - 1);
         rest = address.substr(close + 1);
     } else if (address.find(':') != address.rfind(':')) {
@@ -54,20 +55,33 @@ ConnectTo parse_address(std::string_view address) {
         result.host = address.substr(0, colon);
         if (colon != std::string_view::npos) rest = address.substr(colon);
     }
-    if (result.host.empty()) throw std::invalid_argument("\"connect\" has no host name or IP address");
+    if (result.host.empty()) throw std::invalid_argument("the address has no host name or IP address");
     if (!rest.empty()) {
-        if (rest.front() != ':') throw std::invalid_argument("\"connect\" must look like host:port");
+        if (rest.front() != ':') throw std::invalid_argument("the address must look like host:port");
         result.port = parse_port(rest.substr(1));
     }
     return result;
 }
+
+std::string format_device_address(const ConnectTo& address) {
+    const bool ipv6 = address.host.find(':') != std::string::npos;
+    return (ipv6 ? "[" + address.host + "]" : address.host) + ":" + std::to_string(address.port);
+}
+
+namespace {
 
 std::variant<ConnectTo, ListenOn> parse_role(const json& config) {
     const bool connects = config.contains("connect");
     if (connects == config.contains("listen")) {
         throw std::invalid_argument("it needs either \"connect\" or \"listen\"");
     }
-    if (connects) return parse_address(text_field(config, "connect"));
+    if (connects) {
+        try {
+            return parse_device_address(text_field(config, "connect"));
+        } catch (const std::invalid_argument& error) {
+            throw std::invalid_argument(std::string("\"connect\": ") + error.what());
+        }
+    }
     const json& port = config.at("listen");
     if (!port.is_number_integer()) throw std::invalid_argument("\"listen\" must be a port number");
     return ListenOn{checked_port(port.get<long long>())};
@@ -140,6 +154,29 @@ LinkConfig parse_link_config(std::string_view text, const std::filesystem::path&
             throw std::invalid_argument("\"" + std::string(name) +
                                         "\" belongs in the link file of the PC with the keyboard and mouse");
         }
+    }
+    if (config.contains("layout")) parse_layout(object_field(config, "layout"), result);
+    if (config.contains("hotkeys")) parse_hotkeys(object_field(config, "hotkeys"), result);
+    return result;
+}
+
+LinkConfig parse_link_settings(std::string_view text, const std::string& default_device_name) {
+    const json config = json::parse(text, nullptr, /*allow_exceptions=*/false);
+    if (config.is_discarded()) throw std::invalid_argument("it is not valid JSON");
+    if (!config.is_object()) throw std::invalid_argument("it must be a JSON object");
+    for (const char* name : {"connect", "certificate", "private_key", "peer_certificate"}) {
+        if (config.contains(name)) {
+            throw std::invalid_argument("pairing replaced \"" + std::string(name) +
+                                        "\": remove it and pair the PCs (docs/pairing.md)");
+        }
+    }
+    LinkConfig result;
+    result.role = ListenOn{};
+    result.device_name = config.contains("device_name") ? text_field(config, "device_name") : default_device_name;
+    if (config.contains("listen")) {
+        const json& port = config.at("listen");
+        if (!port.is_number_integer()) throw std::invalid_argument("\"listen\" must be a port number");
+        result.role = ListenOn{checked_port(port.get<long long>())};
     }
     if (config.contains("layout")) parse_layout(object_field(config, "layout"), result);
     if (config.contains("hotkeys")) parse_hotkeys(object_field(config, "hotkeys"), result);

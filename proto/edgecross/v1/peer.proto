@@ -150,3 +150,37 @@ message PointerMotion {
   sint64 total_dy = 4;
   Position at = 5;  // replaces the totals if set
 }
+
+// ---------- Pairing: its own connection (ALPN "edgecross-pair") ----------
+//
+// Every message on the pairing stream is one PairMessage, framed like
+// StreamMessage. docs/pairing.md explains the exchange.
+
+message PairMessage {
+  oneof message {
+    PairHello hello = 1;
+    PairCommit commit = 2;
+    PairReveal reveal = 3;
+    PairDone done = 4;
+  }
+}
+
+// First message in each direction.
+message PairHello {
+  uint32 pairing_version = 1;  // pairing works only between equal versions
+  string app_version = 2;
+  string device_name = 3;
+}
+
+// HMAC-SHA-256 of one bit of the code, keyed with a nonce sent later.
+message PairCommit {
+  bytes commitment = 1;
+}
+
+// The nonce of the last PairCommit.
+message PairReveal {
+  bytes nonce = 1;
+}
+
+// Every bit matched. Pairing is done once both devices sent this.
+message PairDone {}

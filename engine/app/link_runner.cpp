@@ -33,7 +33,10 @@ core::StatusReport status_printer() {
 void run_controller(const core::LinkConfig& config, const core::ConnectTo& peer, const ControllerPlatform& platform,
                     const LinkHost& host) {
     core::ControllerInbox inbox;
-    net::QuicLink link(config, [&](core::LinkEvent event) { inbox.on_link_event(std::move(event)); });
+    net::QuicLink link(config, [&](core::LinkEvent event) {
+        host.watch_link(event);
+        inbox.on_link_event(std::move(event));
+    });
     const std::unique_ptr<core::RemoteModeControl> capture = platform.start_capture(inbox);
     core::Controller controller({config.device_name, EDGECROSS_VERSION}, inbox, link, *capture, platform.monitors,
                                 config.layout, host.report, host.state_changed);
@@ -57,7 +60,7 @@ void run_controller(const core::LinkConfig& config, const core::ConnectTo& peer,
         if (const auto locked = host.take_lock_request()) controller.set_locked(*locked);
         controller.run_once(50ms);
     }
-    controller.stop();
+    controller.stop(host.stop_reason());
 }
 
 }  // namespace edgecross::app

@@ -48,7 +48,7 @@ core::LinkConfig load_link_config(const std::filesystem::path& path) {
 void run_link(const core::LinkConfig& config, const LinkHost& host) {
     const auto* peer = std::get_if<core::ConnectTo>(&config.role);
     if (peer == nullptr) {
-        throw std::runtime_error("Windows can only control the other PC for now: use \"connect\" in the link file");
+        throw std::runtime_error("Windows can only control the other PC for now");
     }
     const auto start_capture = [&](core::CaptureListener& listener) {
         platform::CaptureOptions options;
@@ -120,7 +120,7 @@ void answer_problem(core::Controlled& controlled, const platform::InjectionError
 void run_link(const core::LinkConfig& config, const LinkHost& host) {
     const auto* listen = std::get_if<core::ListenOn>(&config.role);
     if (listen == nullptr) {
-        throw std::runtime_error("Linux can only be controlled for now: use \"listen\" in the link file");
+        throw std::runtime_error("Linux can only be controlled for now");
     }
 
     // GNOME allows no remote control while the screen is locked.
@@ -130,7 +130,10 @@ void run_link(const core::LinkConfig& config, const LinkHost& host) {
     }
 
     core::ControlledInbox inbox(core::controlled_inbox_capacity);
-    net::QuicLink link(config, [&](core::LinkEvent event) { inbox.push(std::move(event)); });
+    net::QuicLink link(config, [&](core::LinkEvent event) {
+        host.watch_link(event);
+        inbox.push(std::move(event));
+    });
 
     host.report("Asking GNOME for remote control. If a dialog appears, choose \"Share\".");
     std::unique_ptr<platform::PortalInjector> injector;
@@ -165,7 +168,7 @@ void run_link(const core::LinkConfig& config, const LinkHost& host) {
                 controlled.run_once(10ms);  // returns as soon as something arrived
                 injector->process_events_for(0ms);
             }
-            controlled.stop(core::CloseReason::normal);
+            controlled.stop(host.stop_reason());
             injector->process_events_for(100ms);  // let the last releases arrive
             return;
         } catch (const platform::InjectionError& error) {

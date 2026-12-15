@@ -32,6 +32,8 @@ enum class CloseReason : std::uint64_t {
     busy = 4,                   // the device is already connected
     overloaded = 5,             // the device could not keep up with the input
     peer_too_new = 6,           // this device must be updated to work with the other one
+    wrong_code = 7,             // pairing: the codes on the two devices differ
+    unpaired = 8,               // the device removed the pairing with the other one
 };
 
 // A sentence for the user about a close the *other* device asked for.

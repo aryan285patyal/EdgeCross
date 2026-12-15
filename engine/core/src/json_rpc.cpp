@@ -3,6 +3,8 @@
 #include <exception>
 #include <utility>
 
+#include "edgecross/core/crypto.hpp"
+
 namespace edgecross::core {
 
 namespace {
@@ -82,6 +84,19 @@ std::optional<std::string> JsonRpcDispatcher::handle(std::string_view request_li
 
 std::string make_error_response(int code, std::string_view message) {
     return dump_line(error_object(nullptr, code, message));
+}
+
+void register_proof_method(JsonRpcDispatcher& dispatcher, std::vector<std::uint8_t> secret) {
+    dispatcher.register_method("engine.prove", [secret = std::move(secret)](const json& params) {
+        const json* nonce = params.is_object() && params.contains("nonce") ? &params["nonce"] : nullptr;
+        if (nonce == nullptr || !nonce->is_string() || nonce->get_ref<const std::string&>().size() < 32 ||
+            nonce->get_ref<const std::string&>().size() > 256) {
+            throw JsonRpcError(rpc_error::invalid_params, "\"nonce\" must be a text of 32 to 256 characters");
+        }
+        const std::string message = "EdgeCross local API|" + nonce->get<std::string>();
+        const Sha256 proof = hmac_sha256(secret, {reinterpret_cast<const std::uint8_t*>(message.data()), message.size()});
+        return json{{"proof", to_hex(proof)}};
+    });
 }
 
 void register_engine_methods(JsonRpcDispatcher& dispatcher, EngineInfo info) {

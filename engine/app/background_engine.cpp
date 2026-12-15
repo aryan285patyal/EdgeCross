@@ -1,6 +1,11 @@
 #include "background_engine.hpp"
 
+#include <algorithm>
 #include <atomic>
+#include <fstream>
+#include <iterator>
+#include <stdexcept>
+#include <vector>
 #include <chrono>
 #include <exception>
 #include <functional>
@@ -15,11 +20,16 @@
 
 #include <nlohmann/json.hpp>
 
+#include "edgecross/core/pairing_api.hpp"
 #include "edgecross/core/tray.hpp"
+#include "edgecross/net/identity.hpp"
+#include "edgecross/platform/paths.hpp"
 #include "edgecross/platform/tray.hpp"
 #include "edgecross/version.hpp"
 #include "exit_codes.hpp"
 #include "local_api.hpp"
+#include "paired_store.hpp"
+#include "pairing_runner.hpp"
 #include "real_link.hpp"
 #include "settings_app.hpp"
 #include "stop_request.hpp"
@@ -31,7 +41,6 @@ using namespace std::chrono_literals;
 
 namespace {
 
-constexpr auto look_for_link_file_interval = 2s;
 constexpr auto retry_interval = 10s;
 
 std::string_view to_string(core::LinkState::Phase phase) {
@@ -68,7 +77,12 @@ public:
         if (!status_.link.peer.empty()) link["peer"] = status_.link.peer;
         return {{"setUp", status_.set_up},
                 {"link", std::move(link)},
-                {"problem", status_.problem ? core::to_json(*status_.problem) : nlohmann::json(nullptr)}};
+                {"problem", status_.problem ? core::to_json(*status_.problem) : nlohmann::json(nullptr)},
+                {"pairing", to_json(pairing_)}};
+    }
+    void set_pairing(const PairingState& state) {
+        const std::lock_guard lock(mutex_);
+        pairing_ = state;
     }
 
 private:
@@ -87,6 +101,7 @@ private:
     core::EngineStatus status_;
     core::Tray* tray_ = nullptr;
     std::optional<core::Problem> notified_;  // the last notification
+    PairingState pairing_;
 };
 
 // What the user chose in the tray menu or the settings app, for the thread
@@ -127,33 +142,118 @@ std::unique_ptr<core::Tray> start_tray(core::Tray::ActionHandler on_action, std:
     }
 }
 
+// The settings in link.json, if it exists (docs/pairing.md).
+core::LinkConfig load_settings(const fs::path& folder) {
+    const fs::path file = folder / "link.json";
+    const std::string device_name = platform::device_name();
+    std::error_code ignored;
+    if (!fs::exists(file, ignored)) return core::parse_link_settings("{}", device_name);
+    std::ifstream in(file, std::ios::binary);
+    const std::u8string utf8 = file.u8string();
+    const std::string name(utf8.begin(), utf8.end());
+    if (!in) throw std::runtime_error("cannot read " + name);
+    const std::string text{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+    try {
+        return core::parse_link_settings(text, device_name);
+    } catch (const std::invalid_argument& error) {
+        throw std::runtime_error("cannot use " + name + ": " + error.what());
+    }
+}
+
+// Which paired device the link is connected to, from its events. Thread-safe.
+class ConnectedDevice {
+public:
+    void watch(const core::LinkEvent& event) {
+        const std::lock_guard lock(mutex_);
+        if (const auto* opened = std::get_if<core::LinkOpened>(&event.what)) {
+            connection_ = event.connection;
+            certificate_ = opened->peer_certificate;
+        } else if (const auto* closed = std::get_if<core::LinkClosed>(&event.what)) {
+            if (event.connection != connection_) return;
+            if (closed->peer_code == static_cast<std::uint64_t>(core::CloseReason::unpaired)) {
+                unpaired_by_peer_ = certificate_;
+            }
+            certificate_.reset();
+        }
+    }
+    [[nodiscard]] std::optional<core::Bytes> certificate() const {
+        const std::lock_guard lock(mutex_);
+        return certificate_;
+    }
+    // The device that removed this one, once.
+    std::optional<core::Bytes> take_unpaired_by_peer() {
+        const std::lock_guard lock(mutex_);
+        return std::exchange(unpaired_by_peer_, std::nullopt);
+    }
+
+private:
+    mutable std::mutex mutex_;
+    std::uint64_t connection_ = 0;
+    std::optional<core::Bytes> certificate_;
+    std::optional<core::Bytes> unpaired_by_peer_;
+};
+
 class BackgroundLink {
 public:
-    BackgroundLink(fs::path link_file, const StopRequest& stop, ShownStatus& status, LinkRequests& requests)
-        : link_file_(std::move(link_file)), stop_(stop), status_(status), requests_(requests) {}
+    BackgroundLink(fs::path folder, PairedStore& store, const StopRequest& stop, ShownStatus& status,
+                   LinkRequests& requests)
+        : folder_(std::move(folder)), store_(store), stop_(stop), status_(status), requests_(requests) {}
 
     // Keeps the link running until a stop is requested.
     void run() {
         while (!stop_.requested()) {
-            if (std::error_code ignored; !fs::exists(link_file_, ignored)) {
+            const std::uint64_t generation = store_.generation();
+            const std::vector<core::PairedDevice> devices = store_.devices();
+            if (devices.empty()) {
                 status_.update([](core::EngineStatus& status) {
                     status.set_up = false;
+                    status.link = {};
                     status.problem.reset();
                 });
-                wait(look_for_link_file_interval);
+                while (!stop_.requested() && store_.generation() == generation) std::this_thread::sleep_for(100ms);
                 continue;
             }
             status_.update([](core::EngineStatus& status) { status.set_up = true; });
-            run_once();
+            run_once(devices, generation);
         }
     }
 
 private:
+    core::LinkConfig link_config(const std::vector<core::PairedDevice>& devices) const {
+        const net::Identity identity = net::load_or_create_identity(folder_);
+        core::LinkConfig config = load_settings(folder_);
+        config.certificate = identity.certificate;
+        config.private_key = identity.private_key;
+        for (const core::PairedDevice& device : devices) config.peer_certificates.push_back(device.certificate);
+#ifdef _WIN32
+        // This device connects, to the newest paired device it can reach.
+        const auto newest = std::find_if(devices.rbegin(), devices.rend(),
+                                         [](const core::PairedDevice& device) { return device.address.has_value(); });
+        if (newest == devices.rend()) {
+            throw std::runtime_error("EdgeCross does not know where " + devices.back().name +
+                                     " is. Remove it, then pair again and enter the code on this PC");
+        }
+        config.role = *newest->address;
+#endif
+        return config;
+    }
+
     // Runs the link. If it fails, waits until trying again makes sense.
-    void run_once() {
+    void run_once(const std::vector<core::PairedDevice>& devices, std::uint64_t generation) {
+        // Pairing or unpairing changes what the link accepts: start it again.
+        const auto devices_changed = [this, generation] {
+            if (const auto peer = connected_.take_unpaired_by_peer()) {
+                try {
+                    if (store_.remove(core::device_id(*peer))) report_("The other device removed the pairing.");
+                } catch (const std::exception& error) {
+                    report_(error.what());
+                }
+            }
+            return store_.generation() != generation;
+        };
         core::Problem problem;
         try {
-            LinkHost host{[this] { return stop_.requested(); }, report_,
+            LinkHost host{[this, devices_changed] { return stop_.requested() || devices_changed(); }, report_,
                           [this](const core::LinkState& state) {
                               status_.update([&](core::EngineStatus& status) {
                                   status.link = state;
@@ -164,7 +264,18 @@ private:
             host.take_try_again = [this] { return requests_.take_try_again(); };
             host.take_ask_other_device = [this] { return requests_.take_ask_other_device(); };
             host.answer_problems = true;
-            run_link(load_link_config(link_file_), host);
+            host.watch_link = [this](const core::LinkEvent& event) { connected_.watch(event); };
+            // Tell the connected device when it was removed here, so it removes this one too.
+            host.stop_reason = [this] {
+                const auto peer = connected_.certificate();
+                if (!peer) return core::CloseReason::normal;
+                const auto now = store_.devices();
+                const bool still_paired = std::any_of(now.begin(), now.end(), [&](const core::PairedDevice& device) {
+                    return device.certificate == *peer;
+                });
+                return still_paired ? core::CloseReason::normal : core::CloseReason::unpaired;
+            };
+            run_link(link_config(devices), host);
             return;
         } catch (const std::exception& error) {
             report_(error.what());
@@ -175,13 +286,13 @@ private:
             status.link = {};
             status.problem = problem;
         });
-        wait(retry_interval);
+        wait(retry_interval, generation);
     }
 
-    // Ends early when the user wants to try again or stop.
-    void wait(std::chrono::steady_clock::duration duration) {
+    // Ends early when the user wants to try again or stop, or the paired devices change.
+    void wait(std::chrono::steady_clock::duration duration, std::uint64_t generation) {
         const auto start = std::chrono::steady_clock::now();
-        while (!stop_.requested()) {
+        while (!stop_.requested() && store_.generation() == generation) {
             if (requests_.take_try_again()) {
                 status_.update([](core::EngineStatus& status) { status.problem.reset(); });
                 return;
@@ -191,10 +302,12 @@ private:
         }
     }
 
-    const fs::path link_file_;
+    const fs::path folder_;
+    PairedStore& store_;
     const StopRequest& stop_;
     ShownStatus& status_;
     LinkRequests& requests_;
+    ConnectedDevice connected_;
     const core::StatusReport report_ = status_printer();
 };
 
@@ -208,7 +321,8 @@ void open_settings(ShownStatus& status, bool show_problem) {
     status.update([&](core::EngineStatus& shown) { shown.notice = notice; });
 }
 
-void run_link_and_tray(const fs::path& link_file, StopRequest& stop, ShownStatus& status, LinkRequests& requests) {
+void run_link_and_tray(const fs::path& folder, PairedStore& store, StopRequest& stop, ShownStatus& status,
+                       LinkRequests& requests) {
     std::promise<void> link_stopped;
 
     const auto on_action = [&](core::TrayAction action) {
@@ -230,8 +344,34 @@ void run_link_and_tray(const fs::path& link_file, StopRequest& stop, ShownStatus
 
     const std::unique_ptr<core::Tray> tray = start_tray(on_action, on_session_end);  // destroyed first
     status.show_on(tray.get());
-    BackgroundLink(link_file, stop, status, requests).run();
+    BackgroundLink(folder, store, stop, status, requests).run();
     link_stopped.set_value();
+}
+
+// Pairing needs this device's certificate, name and port.
+PairingSetup pairing_setup(const fs::path& folder) {
+    const core::LinkConfig settings = load_settings(folder);
+    PairingSetup setup{{settings.device_name, EDGECROSS_VERSION}, net::load_or_create_identity(folder), {}};
+    if (const auto* listen = std::get_if<core::ListenOn>(&settings.role)) setup.port = listen->port;
+    return setup;
+}
+
+core::PairingApi pairing_api(Pairing& pairing, PairedStore& store) {
+    core::PairingApi api;
+    api.show_code = [&pairing] { pairing.show_code(); };
+    api.enter_code = [&pairing](const core::ConnectTo& address, std::uint32_t code) {
+        pairing.enter_code(address, code);
+    };
+    api.cancel = [&pairing] { pairing.cancel(); };
+    api.devices = [&store] { return store.devices(); };
+    api.remove_device = [&store](const std::string& id) {
+        try {
+            return store.remove(id).has_value();
+        } catch (const std::runtime_error& error) {
+            throw core::JsonRpcError(core::rpc_error::internal_error, error.what());
+        }
+    };
+    return api;
 }
 
 }  // namespace
@@ -240,21 +380,32 @@ int run_background_engine(const BackgroundOptions& options) {
     StopRequest stop;  // destroyed last: Windows may end the process afterwards
     ShownStatus status;
     LinkRequests requests;
-    core::EngineInfo info{EDGECROSS_VERSION, {}, {}};
+    core::EngineInfo info{EDGECROSS_VERSION};
+    std::unique_ptr<PairedStore> store;
+    std::unique_ptr<Pairing> pairing;
+    std::function<void(core::JsonRpcDispatcher&)> more_methods;
     if (!options.api_only) {  // there is no link then
+        store = std::make_unique<PairedStore>(options.settings_folder / "paired.json");
+        pairing = std::make_unique<Pairing>([folder = options.settings_folder] { return pairing_setup(folder); },
+                                            *store,
+                                            [&status](const PairingState& state) { status.set_pairing(state); });
         info.details = [&status] { return status.details(); };
         info.fix = [&requests](core::FixAction action) {
             if (action == core::FixAction::try_again) requests.try_again();
             if (action == core::FixAction::ask_other_device) requests.ask_other_device();
         };
+        more_methods = [&](core::JsonRpcDispatcher& dispatcher) {
+            core::register_pairing_methods(dispatcher, pairing_api(*pairing, *store));
+        };
     }
-    const LocalApi api(options.endpoint, stop, std::move(info));
+    const LocalApi api(options.endpoint, stop, std::move(info), more_methods);
     // Tests wait for this exact line.
     print_line("EdgeCross engine " EDGECROSS_VERSION " listening on " + options.endpoint);
     if (options.api_only) {
         while (!stop.requested()) std::this_thread::sleep_for(50ms);
     } else {
-        run_link_and_tray(options.link_file, stop, status, requests);
+        run_link_and_tray(options.settings_folder, *store, stop, status, requests);
+        pairing->cancel();
     }
     print_line("EdgeCross engine stopped");
     return api.failed() ? exit_code::error : exit_code::ok;

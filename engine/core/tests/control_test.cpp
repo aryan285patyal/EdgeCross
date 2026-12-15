@@ -440,6 +440,15 @@ TEST_F(ControlTest, AFailedAttemptIsNoProblemYet) {
     EXPECT_FALSE(windows_state.problem);
 }
 
+TEST_F(ControlTest, AnOtherDeviceThatRefusesThisOneIsAProblem) {
+    LinkClosed refused{std::nullopt, "the other device is not paired with this one"};
+    refused.refused = true;
+    controller_inbox.on_link_event({7, refused});
+    run();
+    ASSERT_TRUE(windows_state.problem);
+    EXPECT_EQ(windows_state.problem->kind, ProblemKind::not_paired);
+}
+
 TEST_F(ControlTest, QuittingOnPurposeIsNoProblem) {
     connect();
     controller.stop();

@@ -4,12 +4,16 @@
 #include <msquic.h>
 
 #include <chrono>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <optional>
 #include <stdexcept>
 #include <string>
 #include <thread>
 
 #include "edgecross/core/bounded_queue.hpp"
+#include "edgecross/core/pem.hpp"
 #include "test_link.hpp"
 #include "udp_relay.hpp"
 
@@ -26,7 +30,8 @@ namespace {
 // A QuicLink whose events the test takes one by one.
 class Device {
 public:
-    explicit Device(const LinkConfig& config) : link(config, [this](LinkEvent event) { events_.push(std::move(event)); }) {}
+    explicit Device(const LinkConfig& config, QuicLink::Purpose purpose = QuicLink::Purpose::link)
+        : link(config, [this](LinkEvent event) { events_.push(std::move(event)); }, purpose) {}
 
     // The next event, which must be a T.
     template <class T>
@@ -52,6 +57,18 @@ private:
 public:
     QuicLink link;  // last: its callbacks use events_
 };
+
+std::vector<std::uint8_t> certificate_of(const std::string& device) {
+    std::ifstream file(std::filesystem::path(TEST_CERTIFICATES) / (device + ".crt"));
+    return certificate_from_pem(std::string{std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()});
+}
+
+// Accepts the certificates of `peers` instead of a link file's one.
+LinkConfig paired_config(LinkConfig config, const std::vector<std::string>& peers) {
+    config.peer_certificate.clear();
+    for (const std::string& peer : peers) config.peer_certificates.push_back(certificate_of(peer));
+    return config;
+}
 
 class QuicLinkTest : public ::testing::Test {
 protected:
@@ -88,14 +105,17 @@ TEST_F(QuicLinkTest, RefusesToConnectToADeviceWithAnotherCertificate) {
     client.link.connect();
     const auto closed = client.next<LinkClosed>();  // and never LinkOpened
     ASSERT_TRUE(closed);
-    EXPECT_NE(closed->error.find("does not have the certificate in"), std::string::npos) << closed->error;
+    EXPECT_NE(closed->error.find("the device that answers is not paired with this one"), std::string::npos)
+        << closed->error;
+    EXPECT_FALSE(closed->refused);
     EXPECT_FALSE(client.link.active());
     EXPECT_FALSE(client.link.send_stream("secret"));
 
     const auto refused = server.next<LinkClosed>();  // the other side says why, too
     ASSERT_TRUE(refused);
-    EXPECT_NE(refused->error.find("did not accept the certificate of this device"), std::string::npos)
+    EXPECT_NE(refused->error.find("the other device is not paired with this one"), std::string::npos)
         << refused->error;
+    EXPECT_TRUE(refused->refused);
 }
 
 TEST_F(QuicLinkTest, RefusesAConnectionFromADeviceWithAnotherCertificate) {
@@ -104,7 +124,8 @@ TEST_F(QuicLinkTest, RefusesAConnectionFromADeviceWithAnotherCertificate) {
     client.link.connect();
     const auto refused = server.next<LinkClosed>();  // and never LinkOpened
     ASSERT_TRUE(refused);
-    EXPECT_NE(refused->error.find("does not have the certificate in"), std::string::npos) << refused->error;
+    EXPECT_NE(refused->error.find("a device that is not paired with this one tried to connect"), std::string::npos)
+        << refused->error;
     EXPECT_TRUE(server.quiet_for(200ms));
 
     // The stranger may believe it is connected until it hears back.
@@ -228,4 +249,66 @@ TEST_F(QuicLinkTest, ExplainsAMissingFileAndRefusesAMismatchedKey) {
     config = listening;
     config.private_key = test_config("stranger", "windows", ListenOn{port}).private_key;
     EXPECT_THROW(Device device(config), std::runtime_error);  // not this certificate's key
+}
+
+TEST_F(QuicLinkTest, AcceptsEveryPairedDeviceAndSaysWhichOneConnected) {
+    Device server(paired_config(listening, {"windows", "stranger"}));
+    Device client(paired_config(test_config("stranger", "ubuntu", ConnectTo{"127.0.0.1", port}), {"ubuntu"}));
+    client.link.connect();
+    const auto opened = client.next<LinkOpened>();
+    ASSERT_TRUE(opened);
+    EXPECT_EQ(opened->peer_certificate, certificate_of("ubuntu"));
+    EXPECT_EQ(opened->peer_address, "127.0.0.1");
+    ASSERT_TRUE(client.link.send_stream("hi"));
+    const auto accepted = server.next<LinkOpened>();
+    ASSERT_TRUE(accepted);
+    EXPECT_EQ(accepted->peer_certificate, certificate_of("stranger"));
+    EXPECT_EQ(accepted->peer_address, "127.0.0.1");
+}
+
+TEST_F(QuicLinkTest, NobodyGetsInWithoutPairedDevices) {
+    Device server(paired_config(listening, {}));
+    Device client(connecting);
+    client.link.connect();
+    const auto closed = client.next<LinkClosed>();
+    ASSERT_TRUE(closed);
+    EXPECT_TRUE(closed->refused);
+}
+
+TEST_F(QuicLinkTest, PairingAcceptsAStrangerAndSaysWhoItIs) {
+    Device server(paired_config(listening, {}), QuicLink::Purpose::pairing);
+    Device client(paired_config(test_config("stranger", "ubuntu", ConnectTo{"127.0.0.1", port}), {}),
+                  QuicLink::Purpose::pairing);
+    client.link.connect();
+    const auto opened = client.next<LinkOpened>();
+    ASSERT_TRUE(opened);
+    EXPECT_EQ(opened->peer_certificate, certificate_of("ubuntu"));
+    ASSERT_TRUE(client.link.send_stream("pair?"));
+    const auto accepted = server.next<LinkOpened>();
+    ASSERT_TRUE(accepted);
+    EXPECT_EQ(accepted->peer_certificate, certificate_of("stranger"));
+    EXPECT_EQ(server.next<LinkStreamBytes>().value().bytes, "pair?");
+}
+
+TEST_F(QuicLinkTest, PairingAndTheLinkShareThePort) {
+    Device link_server(listening);
+    Device pairing_server(paired_config(listening, {}), QuicLink::Purpose::pairing);
+
+    Device pairing_client(paired_config(test_config("stranger", "ubuntu", ConnectTo{"127.0.0.1", port}), {}),
+                          QuicLink::Purpose::pairing);
+    pairing_client.link.connect();
+    ASSERT_TRUE(pairing_client.next<LinkOpened>());
+    ASSERT_TRUE(pairing_client.link.send_stream("pair"));
+    ASSERT_TRUE(pairing_server.next<LinkOpened>());
+
+    Device link_client(connecting);
+    open(link_client, link_server);
+    EXPECT_EQ(pairing_server.next<LinkStreamBytes>().value().bytes, "pair");
+}
+
+TEST_F(QuicLinkTest, TheLinkCannotUseThePairingProtocol) {
+    Device pairing_server(paired_config(listening, {}), QuicLink::Purpose::pairing);
+    Device client(connecting);
+    client.link.connect();
+    EXPECT_TRUE(client.next<LinkClosed>());
 }

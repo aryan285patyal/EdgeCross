@@ -34,6 +34,11 @@ struct LinkHost {
     // the other one why (docs/problems.md) until the user or the other device
     // tries again, or the problem may have passed. Otherwise run_link() throws.
     bool answer_problems = false;
+    // Sees every event of the link, on the network's threads, before the link
+    // does. Must return quickly.
+    std::function<void(const core::LinkEvent&)> watch_link = [](const core::LinkEvent&) {};
+    // Why the link closes once a stop was requested, for the other device.
+    std::function<core::CloseReason()> stop_reason = [] { return core::CloseReason::normal; };
 };
 
 // What run_controller() needs from the platform.
