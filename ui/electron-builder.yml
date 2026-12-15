@@ -25,6 +25,8 @@ publish: null
 
 win:
   target: msi
+  # The .msi shortcut needs an icon, or WiX cannot link the installer.
+  icon: build-resources/icon.ico
 msi:
   oneClick: false
   perMachine: false
@@ -35,6 +37,9 @@ msi:
 
 linux:
   target: deb
+  icon: build-resources/icon.png
+  # Ubuntu matches the window to edgecross-ui.desktop through desktopName.
+  syncDesktopName: true
   category: Utility
   maintainer: EdgeCross contributors
   synopsis: One keyboard and mouse for a Windows PC and an Ubuntu PC
