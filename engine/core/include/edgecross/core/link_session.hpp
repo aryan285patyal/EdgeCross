@@ -32,6 +32,8 @@ enum class CloseReason : std::uint64_t {
     busy = 4,                   // the device is already connected
     overloaded = 5,             // the device could not keep up with the input
     peer_too_new = 6,           // this device must be updated to work with the other one
+    wrong_code = 7,             // pairing: the codes on the two devices differ
+    unpaired = 8,               // the device removed the pairing with the other one
 };
 
 // A sentence for the user about a close the *other* device asked for.
@@ -81,8 +83,9 @@ public:
     // closed with that reason and nothing more is handled.
     std::optional<LinkError> on_stream_bytes(std::string_view bytes);
     // Datagrams before the handshake and unreadable ones are ignored: they
-    // can overtake the stream, and losing one is normal.
-    void on_datagram(std::string_view bytes);
+    // can overtake the stream, and losing one is normal. Answers a Ping by
+    // itself, and returns the number in a Pong instead of passing it on.
+    std::optional<std::uint64_t> on_datagram(std::string_view bytes);
 
     [[nodiscard]] bool ready() const noexcept { return state_ == State::ready; }
 

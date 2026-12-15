@@ -47,7 +47,7 @@ core::LinkConfig load_link_config(const std::filesystem::path& path) {
 void run_link(const core::LinkConfig& config, const LinkHost& host) {
     const auto* peer = std::get_if<core::ConnectTo>(&config.role);
     if (peer == nullptr) {
-        throw std::runtime_error("Windows can only control the other PC for now: use \"connect\" in the link file");
+        throw std::runtime_error("Windows can only control the other PC for now");
     }
     const platform::WindowsCapture* capture = nullptr;
     const auto start_capture = [&](core::CaptureListener& listener) {
@@ -112,6 +112,7 @@ void answer_problem(core::Controlled& controlled, const platform::InjectionError
     const auto give_up = std::chrono::steady_clock::now() + retry_interval;
     host.take_try_again();  // an old one
     while (!host.stop_requested()) {
+        if (const auto layout = host.take_layout()) controlled.share_layout(*layout);
         controlled.run_once(100ms);
         if (controlled.take_try_again() || host.take_try_again()) break;
         if (!decided && std::chrono::steady_clock::now() >= give_up) break;
@@ -124,7 +125,7 @@ void answer_problem(core::Controlled& controlled, const platform::InjectionError
 void run_link(const core::LinkConfig& config, const LinkHost& host) {
     const auto* listen = std::get_if<core::ListenOn>(&config.role);
     if (listen == nullptr) {
-        throw std::runtime_error("Linux can only be controlled for now: use \"listen\" in the link file");
+        throw std::runtime_error("Linux can only be controlled for now");
     }
 
     // GNOME allows no remote control while the screen is locked.
@@ -134,7 +135,10 @@ void run_link(const core::LinkConfig& config, const LinkHost& host) {
     }
 
     core::ControlledInbox inbox(core::controlled_inbox_capacity);
-    net::QuicLink link(config, [&](core::LinkEvent event) { inbox.push(std::move(event)); });
+    net::QuicLink link(config, [&](core::LinkEvent event) {
+        host.watch_link(event);
+        inbox.push(std::move(event));
+    });
 
     host.report("Asking GNOME for remote control. If a dialog appears, choose \"Share\".");
     std::unique_ptr<platform::PortalInjector> injector;
@@ -160,16 +164,21 @@ void run_link(const core::LinkConfig& config, const LinkHost& host) {
     };
     core::Controlled controlled({config.device_name, EDGECROSS_VERSION}, inbox, link, sink, monitors, host.report,
                                 host.state_changed);
+    controlled.set_layout_events(host.layout_events);
+    controlled.set_notice_report(host.notice);
     host.state_changed({});
     host.report("Waiting for the other PC on UDP port " + std::to_string(listen->port) + ".");
     if (!failure) {
         try {
             while (!host.stop_requested()) {
                 if (const auto locked = host.take_lock_request()) controlled.request_lock(*locked);
+                if (const auto layout = host.take_layout()) controlled.share_layout(*layout);
                 controlled.run_once(10ms);  // returns as soon as something arrived
                 injector->process_events_for(0ms);
+                host.round_trip(controlled.round_trip());
             }
-            controlled.stop(core::CloseReason::normal);
+            host.round_trip(std::nullopt);
+            controlled.stop(host.stop_reason());
             injector->process_events_for(100ms);  // let the last releases arrive
             return;
         } catch (const platform::InjectionError& error) {

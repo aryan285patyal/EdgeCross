@@ -19,6 +19,8 @@ std::string describe_peer_close(std::uint64_t code) {
         case CloseReason::injection_unavailable: return "the other device cannot take input right now";
         case CloseReason::busy: return "the other device is already connected";
         case CloseReason::overloaded: return "the other device could not keep up with the input";
+        case CloseReason::wrong_code: return "the code entered does not match the code shown";
+        case CloseReason::unpaired: return "the other device removed the pairing with this device";
     }
     return "the other device closed the connection (code " + std::to_string(code) + ")";
 }
@@ -63,10 +65,20 @@ std::optional<LinkError> LinkSession::on_stream_bytes(std::string_view bytes) {
     return std::nullopt;
 }
 
-void LinkSession::on_datagram(std::string_view bytes) {
-    if (state_ != State::ready) return;
+std::optional<std::uint64_t> LinkSession::on_datagram(std::string_view bytes) {
+    if (state_ != State::ready) return std::nullopt;
     v1::DatagramMessage message;
-    if (message.ParseFromString(bytes)) handler_.on_message(message);
+    if (!message.ParseFromString(bytes)) return std::nullopt;
+    if (message.has_ping()) {
+        v1::DatagramMessage pong;
+        pong.mutable_pong()->set_sent_us(message.ping().sent_us());
+        transport_.send_datagram(pong.SerializeAsString());
+    } else if (message.has_pong()) {
+        return message.pong().sent_us();
+    } else {
+        handler_.on_message(message);
+    }
+    return std::nullopt;
 }
 
 std::optional<LinkError> LinkSession::on_hello(const v1::StreamMessage& message) {

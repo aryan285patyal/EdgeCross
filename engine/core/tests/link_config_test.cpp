@@ -2,6 +2,7 @@
 
 #include <gtest/gtest.h>
 
+#include <map>
 #include <stdexcept>
 #include <string>
 
@@ -119,4 +120,40 @@ TEST(LinkConfig, NamesProblemsInTheLayoutAndHotkeys) {
               "the hotkey for Ubuntu ends with F12, which Ctrl+Alt+F12 already uses");
     EXPECT_EQ(error_of(config_with(R"("listen": 1, "hotkeys": {})")),
               "\"hotkeys\" belongs in the link file of the PC with the keyboard and mouse");
+}
+
+TEST(LinkSettings, ReadsTheSettingsOfTheSettingsScreen) {
+    const LinkConfig config = parse_link_settings(
+        R"({"dead_corner": 0, "lock_key": "Pause", "speed": {"Ubuntu": 1.5},
+            "hotkeys": {"Windows": "Ctrl+Alt+1", "Ubuntu": "Ctrl+Alt+2"}})",
+        "Windows");
+    EXPECT_EQ(config.switching.dead_corner, 0);
+    EXPECT_EQ(config.switching.lock_key, hid::pause);
+    EXPECT_EQ(config.speeds, (std::map<std::string, double>{{"Ubuntu", 1.5}}));
+    ASSERT_TRUE(config.switching.to_remote);
+    EXPECT_EQ(config.switching.to_remote->key, hid::digit_1 + 1);
+
+    const LinkConfig defaults = parse_link_settings("{}", "Windows");
+    EXPECT_EQ(defaults.switching.dead_corner, 20);
+    EXPECT_EQ(defaults.switching.lock_key, hid::scroll_lock);
+    EXPECT_TRUE(defaults.speeds.empty());
+    EXPECT_EQ(parse_link_settings(R"({"lock_key": "none"})", "Windows").switching.lock_key, std::nullopt);
+}
+
+TEST(LinkSettings, RefusesSettingsOutsideTheirLimits) {
+    const auto refusal = [](const char* text) {
+        try {
+            (void)parse_link_settings(text, "Windows");
+        } catch (const std::invalid_argument& error) {
+            return std::string(error.what());
+        }
+        return std::string("accepted");
+    };
+    EXPECT_EQ(refusal(R"({"dead_corner": 500})"), "\"dead_corner\" must be from 0 to 200 pixels");
+    EXPECT_EQ(refusal(R"({"lock_key": "Caps Lock"})"), "\"lock_key\" must be \"Scroll Lock\", \"Pause\" or \"none\"");
+    EXPECT_EQ(refusal(R"({"speed": {"Ubuntu": 10}})"), "the speed for Ubuntu must be a number from 0.25 to 4");
+}
+
+TEST(LockKey, NamesGoBothWays) {
+    for (const std::string_view name : lock_key_names) EXPECT_EQ(lock_key_name(parse_lock_key(name)), name);
 }

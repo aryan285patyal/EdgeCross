@@ -1,13 +1,16 @@
 #pragma once
 
+#include <chrono>
 #include <functional>
 #include <memory>
 #include <optional>
 #include <string>
 
 #include "edgecross/core/link_config.hpp"
+#include "edgecross/core/monitor_watch.hpp"
 #include "edgecross/core/peer_link.hpp"
 #include "edgecross/core/remote_mode.hpp"
+#include "edgecross/core/shared_layout.hpp"
 
 namespace edgecross::app {
 
@@ -34,6 +37,25 @@ struct LinkHost {
     // the other one why (docs/problems.md) until the user or the other device
     // tries again, or the problem may have passed. Otherwise run_link() throws.
     bool answer_problems = false;
+    // Sees every event of the link, on the network's threads, before the link
+    // does. Must return quickly.
+    std::function<void(const core::LinkEvent&)> watch_link = [](const core::LinkEvent&) {};
+    // Why the link closes once a stop was requested, for the other device.
+    std::function<core::CloseReason()> stop_reason = [] { return core::CloseReason::normal; };
+    // The round trip to the other device, often; unknown while not connected.
+    std::function<void(std::optional<std::chrono::microseconds>)> round_trip =
+        [](std::optional<std::chrono::microseconds>) {};
+    // What the link learns for the layout editor (docs/layout.md).
+    core::LayoutEvents layout_events = {};
+    // Returns the shared layout once after it changed, and at the start.
+    std::function<std::optional<core::SharedLayout>()> take_layout = [] {
+        return std::optional<core::SharedLayout>();
+    };
+    // What a monitor plugged in or unplugged did to the layout (issue #13).
+    core::NoticeReport notice = [](const core::Notice&) {};
+    // Returns the settings once after the Settings screen changed them
+    // (docs/settings.md); only their switching options and speeds are used.
+    std::function<std::optional<core::LinkConfig>()> take_settings = [] { return std::optional<core::LinkConfig>(); };
 };
 
 // What run_controller() needs from the platform.

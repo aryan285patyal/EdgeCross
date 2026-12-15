@@ -1,0 +1,58 @@
+.setup {
+  display: grid;
+  gap: 16px;
+  align-content: start;
+}
+
+.setup-progress {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: step;
+  color: var(--muted);
+  font-size: var(--text-small);
+}
+
+.setup-progress li {
+  counter-increment: step;
+}
+
+.setup-progress li::before {
+  content: counter(step) '. ';
+}
+
+.setup-progress li[data-done='true'] {
+  color: var(--ok);
+}
+
+.setup-progress li[aria-current='step'] {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.setup-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.setup-result,
+.setup-problem {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+}
+
+.setup-check {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.setup-check input {
+  accent-color: var(--accent);
+}

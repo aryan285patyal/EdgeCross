@@ -6,6 +6,7 @@
 #include <utility>
 
 #include "edgecross/core/controller.hpp"
+#include "edgecross/core/log.hpp"
 #include "edgecross/net/quic_link.hpp"
 #include "edgecross/version.hpp"
 
@@ -20,7 +21,10 @@ constexpr auto capture_check_interval = 500ms;
 
 }  // namespace
 
-void print_line(const std::string& text) { std::cout << text + "\n" << std::flush; }
+void print_line(const std::string& text) {
+    std::cout << text + "\n" << std::flush;
+    core::log_info(text);
+}
 
 core::StatusReport status_printer() {
     return [last = std::string()](const std::string& text) mutable {
@@ -33,10 +37,17 @@ core::StatusReport status_printer() {
 void run_controller(const core::LinkConfig& config, const core::ConnectTo& peer, const ControllerPlatform& platform,
                     const LinkHost& host) {
     core::ControllerInbox inbox;
-    net::QuicLink link(config, [&](core::LinkEvent event) { inbox.on_link_event(std::move(event)); });
+    net::QuicLink link(config, [&](core::LinkEvent event) {
+        host.watch_link(event);
+        inbox.on_link_event(std::move(event));
+    });
     const std::unique_ptr<core::RemoteModeControl> capture = platform.start_capture(inbox);
     core::Controller controller({config.device_name, EDGECROSS_VERSION}, inbox, link, *capture, platform.monitors,
                                 config.layout, host.report, host.state_changed);
+
+    controller.set_layout_events(host.layout_events);
+    controller.set_notice_report(host.notice);
+    controller.set_switching(config.switching, config.speeds);
 
     host.state_changed({});
     host.report("Connecting to " + peer.host + ", UDP port " + std::to_string(peer.port) + ".");
@@ -55,9 +66,13 @@ void run_controller(const core::LinkConfig& config, const core::ConnectTo& peer,
         }
         if (host.take_ask_other_device()) controller.ask_peer_to_try_again();
         if (const auto locked = host.take_lock_request()) controller.set_locked(*locked);
+        if (const auto layout = host.take_layout()) controller.share_layout(*layout);
+        if (const auto settings = host.take_settings()) controller.set_switching(settings->switching, settings->speeds);
         controller.run_once(50ms);
+        host.round_trip(controller.round_trip());
     }
-    controller.stop();
+    host.round_trip(std::nullopt);
+    controller.stop(host.stop_reason());
 }
 
 }  // namespace edgecross::app

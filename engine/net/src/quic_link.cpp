@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
 #include <fstream>
 #include <iterator>
 #include <mutex>
@@ -20,7 +21,8 @@ namespace {
 
 using core::LinkClosed;
 
-constexpr char alpn[] = "edgecross";
+constexpr char link_alpn[] = "edgecross";
+constexpr char pairing_alpn[] = "edgecross-pair";
 
 // The connection counts as lost after this long without a sign of life, and
 // control returns to the device with the keyboard and mouse.
@@ -59,6 +61,21 @@ std::vector<std::uint8_t> load_peer_certificate(const std::filesystem::path& pat
     }
 }
 
+// The paired devices' certificates, or the one a link file names.
+std::vector<std::vector<std::uint8_t>> accepted_certificates(const core::LinkConfig& config) {
+    std::vector<std::vector<std::uint8_t>> certificates = config.peer_certificates;
+    if (!config.peer_certificate.empty()) certificates.push_back(load_peer_certificate(config.peer_certificate));
+    return certificates;
+}
+
+// The IP address, without the port.
+std::string ip_text(QUIC_ADDR address) {
+    QuicAddrSetPort(&address, 0);
+    QUIC_ADDR_STR text{};
+    if (!QuicAddrToString(&address, &text)) return {};
+    return text.Address;
+}
+
 // Bytes msquic is sending; they must stay alive until it says it is done.
 struct SendBuffer {
     explicit SendBuffer(std::string data) : bytes(std::move(data)) {
@@ -95,15 +112,16 @@ struct QuicLink::Impl {
 
         // Only used by the connection's callbacks, which msquic runs one at a time.
         bool verified = false;
-        bool rejected = false;          // its certificate is not the pinned one
+        std::vector<std::uint8_t> peer_certificate;  // DER, once verified
+        bool rejected = false;          // its certificate is not a pinned one
         bool rejected_by_peer = false;  // it refused ours
         bool connected = false;
         bool finished = false;
     };
 
-    Impl(const core::LinkConfig& link_config, EventHandler handler)
-        : config(link_config), on_event(std::move(handler)),
-          peer_certificate(load_peer_certificate(config.peer_certificate)) {
+    Impl(const core::LinkConfig& link_config, EventHandler handler, Purpose link_purpose)
+        : config(link_config), on_event(std::move(handler)), purpose(link_purpose),
+          peer_certificates(accepted_certificates(config)) {
         // The destructor does not run if this constructor throws.
         try {
             open();
@@ -191,8 +209,9 @@ struct QuicLink::Impl {
         if (quic != nullptr) MsQuicClose(quic);
     }
 
-    static QUIC_BUFFER alpn_buffer() {
-        return {sizeof alpn - 1, reinterpret_cast<std::uint8_t*>(const_cast<char*>(alpn))};
+    QUIC_BUFFER alpn_buffer() const {
+        const char* alpn = purpose == Purpose::pairing ? pairing_alpn : link_alpn;
+        return {static_cast<std::uint32_t>(std::strlen(alpn)), reinterpret_cast<std::uint8_t*>(const_cast<char*>(alpn))};
     }
 
     static void check(QUIC_STATUS status, const std::string& action) {
@@ -286,7 +305,8 @@ struct QuicLink::Impl {
                     event.SHUTDOWN_INITIATED_BY_TRANSPORT.ErrorCode >= first_tls_alert &&
                     event.SHUTDOWN_INITIATED_BY_TRANSPORT.ErrorCode <= last_tls_alert;
                 finish(connection, {std::nullopt,
-                                    describe(connection, event.SHUTDOWN_INITIATED_BY_TRANSPORT.Status)});
+                                    describe(connection, event.SHUTDOWN_INITIATED_BY_TRANSPORT.Status),
+                                    connection.rejected_by_peer});
                 break;
             case QUIC_CONNECTION_EVENT_SHUTDOWN_COMPLETE:
                 finish(connection, {std::nullopt, "this device closed the connection"});
@@ -301,15 +321,30 @@ struct QuicLink::Impl {
         return QUIC_STATUS_SUCCESS;
     }
 
-    // Accepts exactly the pinned certificate. TLS checks that the other device
-    // has its private key. `certificate` is null if it sent none.
+    // Accepts only a pinned certificate, or any for pairing, which then checks
+    // it. TLS checks that the other device has its private key. `certificate`
+    // is null if it sent none.
     QUIC_STATUS on_peer_certificate(Connection& connection, QUIC_CERTIFICATE* certificate) {
         const auto* der = reinterpret_cast<const QUIC_BUFFER*>(certificate);  // USE_PORTABLE_CERTIFICATES
-        connection.verified =
-            der != nullptr && der->Buffer != nullptr &&
-            std::equal(der->Buffer, der->Buffer + der->Length, peer_certificate.begin(), peer_certificate.end());
+        if (der != nullptr && der->Buffer != nullptr && der->Length > 0) {
+            std::vector<std::uint8_t> received(der->Buffer, der->Buffer + der->Length);
+            connection.verified = purpose == Purpose::pairing ||
+                                  std::find(peer_certificates.begin(), peer_certificates.end(), received) !=
+                                      peer_certificates.end();
+            if (connection.verified) connection.peer_certificate = std::move(received);
+        }
         connection.rejected = !connection.verified;
         return connection.verified ? QUIC_STATUS_SUCCESS : QUIC_STATUS_BAD_CERTIFICATE;
+    }
+
+    core::LinkOpened opened(const Connection& connection) const {
+        QUIC_ADDR address{};
+        std::uint32_t size = sizeof address;
+        std::string ip;
+        if (QUIC_SUCCEEDED(quic->GetParam(connection.handle, QUIC_PARAM_CONN_REMOTE_ADDRESS, &size, &address))) {
+            ip = ip_text(address);
+        }
+        return {connection.peer_certificate, std::move(ip)};
     }
 
     void on_connected(Connection& connection) {
@@ -334,7 +369,7 @@ struct QuicLink::Impl {
             abort(connection, core::CloseReason::protocol_error);
             return;
         }
-        emit(connection, core::LinkOpened{});
+        emit(connection, opened(connection));
     }
 
     void on_peer_stream(Connection& connection, HQUIC stream) {
@@ -345,7 +380,7 @@ struct QuicLink::Impl {
         }
         quic->SetCallbackHandler(stream, reinterpret_cast<void*>(&stream_callback), &connection);
         set_stream(connection, stream);
-        emit(connection, core::LinkOpened{});
+        emit(connection, opened(connection));
     }
 
     void set_stream(Connection& connection, HQUIC stream) {
@@ -388,11 +423,12 @@ struct QuicLink::Impl {
     // What went wrong, in words for the user.
     std::string describe(const Connection& connection, QUIC_STATUS status) const {
         if (connection.rejected) {
-            return "the other device does not have the certificate in " + utf8(config.peer_certificate);
+            if (std::holds_alternative<core::ListenOn>(config.role)) {
+                return "a device that is not paired with this one tried to connect";
+            }
+            return "the device that answers is not paired with this one";
         }
-        if (connection.rejected_by_peer) {
-            return "the other device did not accept the certificate of this device";
-        }
+        if (connection.rejected_by_peer) return "the other device is not paired with this one";
         if (status == QUIC_STATUS_CONNECTION_IDLE || status == QUIC_STATUS_CONNECTION_TIMEOUT ||
             status == QUIC_STATUS_UNREACHABLE || status == QUIC_STATUS_CONNECTION_REFUSED) {
             const auto* peer = std::get_if<core::ConnectTo>(&config.role);
@@ -428,7 +464,8 @@ struct QuicLink::Impl {
 
     const core::LinkConfig config;
     const EventHandler on_event;
-    const std::vector<std::uint8_t> peer_certificate;
+    const Purpose purpose;
+    const std::vector<std::vector<std::uint8_t>> peer_certificates;
 
     const QUIC_API_TABLE* quic = nullptr;
     HQUIC registration = nullptr;
@@ -440,8 +477,8 @@ struct QuicLink::Impl {
     std::uint64_t last_number = 0;
 };
 
-QuicLink::QuicLink(const core::LinkConfig& config, EventHandler on_event)
-    : impl_(std::make_unique<Impl>(config, std::move(on_event))) {}
+QuicLink::QuicLink(const core::LinkConfig& config, EventHandler on_event, Purpose purpose)
+    : impl_(std::make_unique<Impl>(config, std::move(on_event), purpose)) {}
 
 QuicLink::~QuicLink() = default;
 

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <atomic>
+#include <functional>
 #include <string>
 #include <thread>
 
@@ -17,7 +18,9 @@ class LocalApi {
 public:
     // Throws ipc::AlreadyRunning if another engine serves it. If serving fails
     // later on, it requests a stop.
-    LocalApi(const std::string& endpoint, StopRequest& stop, core::EngineInfo info = {EDGECROSS_VERSION, {}, {}});
+    // `more_methods` may register methods beyond the engine's own.
+    LocalApi(const std::string& endpoint, StopRequest& stop, core::EngineInfo info = {EDGECROSS_VERSION},
+             const std::function<void(core::JsonRpcDispatcher&)>& more_methods = {});
     ~LocalApi();
     LocalApi(const LocalApi&) = delete;
     LocalApi& operator=(const LocalApi&) = delete;

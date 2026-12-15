@@ -19,6 +19,21 @@ enum class Verdict {
     suppress,  // hide it from the local machine
 };
 
+struct SwitchOptions {
+    Hotkey toggle = default_remote_hotkey;  // to the other machine, or back
+    std::optional<Hotkey> to_remote;        // jump to the remote machine
+    std::optional<Hotkey> to_local;         // jump to this machine
+    // Pixels at both ends of a screen edge where the pointer does not switch,
+    // so reaching for a button in a corner does not leave the machine (D7).
+    double dead_corner = 20;
+    // Locks the pointer to the machine it is on, and unlocks it. It always
+    // stays local. None: only the tray menu locks.
+    std::optional<HidUsage> lock_key = hid::scroll_lock;
+    // How much faster the pointer moves on the remote machine than the mouse
+    // moves it here, on top of the same physical speed (issue #14).
+    double remote_speed = 1;
+};
+
 // Lets other threads steer remote mode. All calls return at once and take
 // effect on the capture thread, in order.
 class RemoteModeControl {
@@ -34,6 +49,8 @@ public:
     virtual void leave_remote_mode() = 0;
     // Locks the pointer to the machine it is on, or unlocks it, like Scroll Lock.
     virtual void set_locked(bool locked) = 0;
+    // New hotkeys, dead corners, lock key or speed (docs/settings.md).
+    virtual void set_options(const SwitchOptions& options) = 0;
 };
 
 // Receives what the switch decides. Called on the capture thread, inside the
@@ -65,14 +82,6 @@ struct CaptureStats {
 
 [[nodiscard]] std::string describe(const CaptureStats& stats);
 
-struct SwitchOptions {
-    Hotkey toggle = default_remote_hotkey;  // to the other machine, or back
-    std::optional<Hotkey> to_remote;        // jump to the remote machine
-    std::optional<Hotkey> to_local;         // jump to this machine
-    // Pixels at both ends of a screen edge where the pointer does not switch,
-    // so reaching for a button in a corner does not leave the machine (D7).
-    double dead_corner = 20;
-};
 
 // Decides, for every captured event, whether the local machine sees it or it
 // is forwarded, and when to switch between the two.
@@ -104,6 +113,11 @@ public:
     // programs injected): it stays local in normal mode and is dropped in
     // remote mode.
     Verdict on_other();
+
+    // New options, such as from the Settings screen. Keys that are held keep
+    // going where they went.
+    void set_options(SwitchOptions options);
+    [[nodiscard]] const SwitchOptions& options() const noexcept { return options_; }
 
     // See RemoteModeControl. Remote mode is allowed without a layout at first.
     void allow(std::shared_ptr<const Layout> layout);
@@ -149,12 +163,15 @@ private:
     Verdict count(Verdict verdict);
     void forward(const InputEvent& event, std::atomic<std::uint64_t>& counter);
 
-    const SwitchOptions options_;
+    SwitchOptions options_;
     CaptureListener& listener_;
     bool allowed_ = true;
     bool remote_ = false;
     bool locked_ = false;
-    bool scroll_lock_down_ = false;
+    bool lock_key_down_ = false;
+    // What is left of scaled movement in whole pixels, without a layout.
+    double rest_x_ = 0;
+    double rest_y_ = 0;
     std::optional<HidUsage> hotkey_down_;  // a hotkey's last key, until it is released
     // Every key that is physically down. Unlike keys_, it does not change when
     // the mode does, so hotkeys can follow each other with Ctrl still held.

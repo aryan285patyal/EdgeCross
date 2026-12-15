@@ -50,6 +50,7 @@ public:
     void disallow_remote_mode() override;
     // Also switches Scroll Lock's light.
     void set_locked(bool locked) override;
+    void set_options(const core::SwitchOptions& options) override;
 
     [[nodiscard]] bool remote() const noexcept;
     // Whether an app running as administrator hides the input while the user

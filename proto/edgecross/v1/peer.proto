@@ -20,6 +20,7 @@ message StreamMessage {
     Lock lock = 8;
     Problem problem = 9;
     TryAgain try_again = 10;
+    LayoutUpdate layout = 11;
   }
 }
 
@@ -96,6 +97,23 @@ enum ProblemKind {
   PROBLEM_KIND_CAPTURE_BLOCKED = 4;
 }
 
+// Where the user put every monitor, as edited in the layout editor
+// (docs/layout.md). Each device sends its layout after the handshake and after
+// every change. The receiver keeps the newer one, so the newest edit wins.
+// Versions without it skip it.
+message LayoutUpdate {
+  repeated LayoutPlacement placements = 1;
+  uint64 edited_at_ms = 2;  // when, in milliseconds since 1970 (UTC)
+  string edited_by = 3;     // the device it was edited on; breaks ties
+}
+
+message LayoutPlacement {
+  string device = 1;   // its name, as in Hello
+  string monitor = 2;  // as in Monitor.name
+  double x_mm = 3;     // top-left corner on the canvas
+  double y_mm = 4;
+}
+
 // Asks the receiver to start sharing again after a Problem, as its own "Try
 // again" would. Versions without it skip it.
 message TryAgain {}
@@ -136,7 +154,20 @@ message Key {
 message DatagramMessage {
   oneof message {
     PointerMotion motion = 1;
+    Ping ping = 2;
+    Pong pong = 3;
   }
+}
+
+// Measures the round trip: the receiver answers every Ping with a Pong that
+// carries the same number. Datagrams, so that it takes the pointer's path.
+// Versions without them skip them and never answer.
+message Ping {
+  uint64 sent_us = 1;  // when it was sent, on the sender's own clock
+}
+
+message Pong {
+  uint64 sent_us = 1;  // from the Ping
 }
 
 // Where the pointer is: an exact position, or the total movement since Enter if
@@ -150,3 +181,37 @@ message PointerMotion {
   sint64 total_dy = 4;
   Position at = 5;  // replaces the totals if set
 }
+
+// ---------- Pairing: its own connection (ALPN "edgecross-pair") ----------
+//
+// Every message on the pairing stream is one PairMessage, framed like
+// StreamMessage. docs/pairing.md explains the exchange.
+
+message PairMessage {
+  oneof message {
+    PairHello hello = 1;
+    PairCommit commit = 2;
+    PairReveal reveal = 3;
+    PairDone done = 4;
+  }
+}
+
+// First message in each direction.
+message PairHello {
+  uint32 pairing_version = 1;  // pairing works only between equal versions
+  string app_version = 2;
+  string device_name = 3;
+}
+
+// HMAC-SHA-256 of one bit of the code, keyed with a nonce sent later.
+message PairCommit {
+  bytes commitment = 1;
+}
+
+// The nonce of the last PairCommit.
+message PairReveal {
+  bytes nonce = 1;
+}
+
+// Every bit matched. Pairing is done once both devices sent this.
+message PairDone {}

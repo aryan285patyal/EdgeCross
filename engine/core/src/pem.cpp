@@ -1,5 +1,6 @@
 #include "edgecross/core/pem.hpp"
 
+#include <algorithm>
 #include <stdexcept>
 
 namespace edgecross::core {
@@ -9,6 +10,8 @@ namespace {
 constexpr std::string_view begin_marker = "-----BEGIN CERTIFICATE-----";
 constexpr std::string_view end_marker = "-----END CERTIFICATE-----";
 constexpr std::string_view alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+}  // namespace
 
 std::vector<std::uint8_t> decode_base64(std::string_view text) {
     std::vector<std::uint8_t> bytes;
@@ -37,7 +40,17 @@ std::vector<std::uint8_t> decode_base64(std::string_view text) {
     return bytes;
 }
 
-}  // namespace
+std::string encode_base64(std::span<const std::uint8_t> bytes) {
+    std::string text;
+    text.reserve((bytes.size() + 2) / 3 * 4);
+    for (std::size_t i = 0; i < bytes.size(); i += 3) {
+        const std::size_t count = std::min<std::size_t>(3, bytes.size() - i);
+        std::uint32_t bits = 0;
+        for (std::size_t j = 0; j < 3; ++j) bits = bits << 8 | (j < count ? bytes[i + j] : 0u);
+        for (std::size_t j = 0; j < 4; ++j) text += j <= count ? alphabet[bits >> (18 - 6 * j) & 0x3F] : '=';
+    }
+    return text;
+}
 
 std::vector<std::uint8_t> certificate_from_pem(std::string_view pem) {
     const auto begin = pem.find(begin_marker);

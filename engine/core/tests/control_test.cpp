@@ -29,6 +29,7 @@ public:
     void disallow_remote_mode() override { switch_.disallow(); }
     void leave_remote_mode() override { switch_.leave_remote_mode(); }
     void set_locked(bool locked) override { switch_.set_locked(locked); }
+    void set_options(const SwitchOptions& options) override { switch_.set_options(options); }
 
     void press_hotkey() {
         for (bool pressed : {true, false}) {
@@ -150,6 +151,144 @@ TEST_F(ControlTest, PushingPastTheEdgeControlsTheOtherDeviceAndComingBackRelease
     EXPECT_TRUE(contains(windows_reports, "This device has control again"));
 }
 
+TEST_F(ControlTest, ANewLayoutIsUsedWithoutConnectingAgain) {
+    connect();
+    // Ubuntu moves to the left of Windows.
+    controller.share_layout({{{{"Windows", "DISPLAY1", {0, 0}}, {"Ubuntu", "DP-1", {-500, 0}}}}, 5, "Windows"});
+    capture.switch_.on_motion({2999, 1000}, {3009, 1000});
+    run();
+    EXPECT_FALSE(capture.switch_.remote());  // the right edge leads nowhere now
+    capture.switch_.on_motion({1, 1000}, {-9, 1000});
+    run();
+    EXPECT_TRUE(capture.switch_.remote());
+}
+
+TEST_F(ControlTest, BothDevicesShareTheirLayoutAndSeeTheOthersMonitors) {
+    std::vector<SharedLayout> at_windows;
+    std::vector<SharedLayout> at_ubuntu;
+    std::vector<std::string> monitors_at_windows;
+    std::vector<std::string> monitors_at_ubuntu;
+    controller.set_layout_events({[&](const std::string& device, const DeviceMonitors& monitors) {
+                                      monitors_at_windows.push_back(device + " " + monitors.monitors.at(0).name);
+                                  },
+                                  [&](const SharedLayout& layout) { at_windows.push_back(layout); }});
+    controlled.set_layout_events({[&](const std::string& device, const DeviceMonitors& monitors) {
+                                      monitors_at_ubuntu.push_back(device + " " + monitors.monitors.at(0).name);
+                                  },
+                                  [&](const SharedLayout& layout) { at_ubuntu.push_back(layout); }});
+    const SharedLayout old_one{{{{"Windows", "DISPLAY1", {0, 0}}, {"Ubuntu", "DP-1", {300, 0}}}}, 1, "Windows"};
+    controller.share_layout(old_one);  // before the connection: sent on connecting
+
+    connect();
+    EXPECT_EQ(at_ubuntu, std::vector<SharedLayout>{old_one});
+    EXPECT_EQ(monitors_at_windows, std::vector<std::string>{"Ubuntu DP-1"});
+    EXPECT_EQ(monitors_at_ubuntu, std::vector<std::string>{"Windows DISPLAY1"});
+
+    const SharedLayout edited_on_ubuntu{{{{"Windows", "DISPLAY1", {0, 0}}, {"Ubuntu", "DP-1", {300, 50}}}}, 2, "Ubuntu"};
+    controlled.share_layout(edited_on_ubuntu);
+    run();
+    EXPECT_EQ(at_windows, std::vector<SharedLayout>{edited_on_ubuntu});
+}
+
+// Monitors plugged in or unplugged while connected (issue #13).
+class HotPlugTest : public ControlTest {
+protected:
+    HotPlugTest() {
+        controller.check_monitors_every(0ms);
+        controlled.check_monitors_every(0ms);
+        controller.set_notice_report([this](const Notice& notice) { windows_notices.push_back(notice.details); });
+        controlled.set_notice_report([this](const Notice& notice) { ubuntu_notices.push_back(notice.details); });
+        // Ubuntu has a second monitor to the right of DP-1.
+        ubuntu_monitors.monitors.push_back({"HDMI-1", {2000, 0}, {1920, 1080}, {530, 300}});
+        const SharedLayout shared{{{{"Windows", "DISPLAY1", {0, 0}},
+                                    {"Ubuntu", "DP-1", {300, 0}},
+                                    {"Ubuntu", "HDMI-1", {800, 0}}}},
+                                  1,
+                                  "Windows"};
+        controller.share_layout(shared);
+        controlled.share_layout(shared);
+        connect();
+    }
+
+    // Pushes the pointer onto Ubuntu, then to the right across DP-1 onto HDMI-1.
+    void move_onto_hdmi() {
+        capture.switch_.on_motion({2999, 1000}, {3009, 1000});
+        for (int i = 0; i < 6; ++i) capture.switch_.on_motion({1500, 1000}, {2500, 1000});  // 100 mm each
+        run();
+    }
+    // The x of the last "move x,y" Ubuntu replayed.
+    double last_x() const { return std::stod(sink.calls.back().substr(5)); }
+
+    std::vector<std::string> windows_notices;
+    std::vector<std::string> ubuntu_notices;
+};
+
+TEST_F(HotPlugTest, AnUnpluggedMonitorIsToldAboutOnBothDevices) {
+    run();
+    EXPECT_TRUE(windows_notices.empty());  // reading the same monitors again is no change
+    ubuntu_monitors.monitors.pop_back();
+    run();
+    const std::string expected =
+        "HDMI-1 of Ubuntu was unplugged. The pointer crosses to Ubuntu at the right edge of DISPLAY1.";
+    EXPECT_EQ(windows_notices, std::vector<std::string>{expected});
+    EXPECT_EQ(ubuntu_notices, std::vector<std::string>{
+                                  "HDMI-1 of Ubuntu was unplugged. The pointer crosses to Windows at the left edge of "
+                                  "DP-1."});
+}
+
+TEST_F(HotPlugTest, ThePointerIsNeverLeftOnAnUnpluggedMonitor) {
+    move_onto_hdmi();
+    ASSERT_GE(last_x(), 2000);  // on HDMI-1, which starts at pixel 2000
+    ubuntu_monitors.monitors.pop_back();
+    run();
+    EXPECT_TRUE(capture.switch_.remote());
+    EXPECT_EQ(sink.calls.back(), "move 1000,600");  // the middle of DP-1
+}
+
+TEST_F(HotPlugTest, AMonitorThatComesBackIsInItsPlaceAgain) {
+    const Monitor hdmi = ubuntu_monitors.monitors.back();
+    ubuntu_monitors.monitors.pop_back();
+    run();
+    ubuntu_monitors.monitors.push_back(hdmi);
+    run();
+    ASSERT_EQ(windows_notices.size(), 2u);
+    EXPECT_EQ(windows_notices[1],
+              "HDMI-1 of Ubuntu is back in its place. The pointer crosses to Ubuntu at the right edge of DISPLAY1.");
+    move_onto_hdmi();  // the pointer can reach it again
+    EXPECT_GE(last_x(), 2000);
+}
+
+TEST_F(HotPlugTest, AChangeOnTheControllingDeviceIsSentToTheOther) {
+    std::vector<std::string> at_ubuntu;
+    controlled.set_layout_events({[&](const std::string&, const DeviceMonitors& monitors) {
+                                      at_ubuntu.push_back(describe(monitors.monitors));
+                                  },
+                                  [](const SharedLayout&) {}});
+    windows_monitors.monitors[0].pixels = {1920, 1280};
+    run();
+    EXPECT_EQ(at_ubuntu, std::vector<std::string>{"DISPLAY1 (300 x 200 mm)"});
+    EXPECT_EQ(windows_notices, std::vector<std::string>{
+                                   "DISPLAY1 of Windows now shows 1920 x 1280 pixels. The pointer crosses to Ubuntu "
+                                   "at the right edge of DISPLAY1."});
+    EXPECT_EQ(ubuntu_notices.size(), 1u);
+}
+
+TEST_F(HotPlugTest, MonitorsThatCannotBeReadAreNoChange) {
+    ubuntu_monitors.monitors.clear();
+    windows_monitors.monitors.clear();
+    run();
+    EXPECT_TRUE(windows_notices.empty());
+    EXPECT_TRUE(ubuntu_notices.empty());
+}
+
+TEST_F(ControlTest, EachOtherDeviceHasItsOwnSpeed) {
+    controller.set_switching({}, {{"Ubuntu", 2}, {"Laptop", 0.5}});
+    connect();
+    EXPECT_EQ(capture.switch_.options().remote_speed, 2);
+    controller.set_switching({}, {{"Laptop", 0.5}});
+    EXPECT_EQ(capture.switch_.options().remote_speed, 1);
+}
+
 TEST_F(ControlTest, ADeviceThatCannotPlaceItsPointerGetsMovement) {
     ubuntu_monitors.exact_pointer = false;
     connect();
@@ -158,6 +297,21 @@ TEST_F(ControlTest, ADeviceThatCannotPlaceItsPointerGetsMovement) {
     run();
     EXPECT_EQ(sink.calls, (Calls{"move 3,400", "move by 40,0"}));
     EXPECT_TRUE(contains(windows_reports, "movement amounts"));
+}
+
+TEST_F(ControlTest, BothDevicesMeasureTheRoundTripWhileConnected) {
+    EXPECT_EQ(controller.round_trip(), std::nullopt);
+    connect();
+    run();
+
+    ASSERT_TRUE(controller.round_trip().has_value());
+    ASSERT_TRUE(controlled.round_trip().has_value());
+    EXPECT_LT(*controller.round_trip(), 1s);
+
+    windows_link.cut();
+    run();
+    EXPECT_EQ(controller.round_trip(), std::nullopt);
+    EXPECT_EQ(controlled.round_trip(), std::nullopt);
 }
 
 TEST_F(ControlTest, BothDevicesMonitorsAreReported) {
@@ -169,7 +323,7 @@ TEST_F(ControlTest, BothDevicesMonitorsAreReported) {
 TEST_F(ControlTest, WithAnUnusableLayoutTheHotkeyStillWorks) {
     ubuntu_monitors.monitors[0].name = "HDMI-1";
     connect();
-    EXPECT_TRUE(contains(windows_reports, "Ubuntu has no monitor called \"DP-1\""));
+    EXPECT_TRUE(contains(windows_reports, "The layout does not say where HDMI-1 of Ubuntu is"));
     capture.switch_.on_motion({2999, 1000}, {3009, 1000});
     EXPECT_FALSE(capture.switch_.remote());
     capture.press_hotkey();
@@ -438,6 +592,15 @@ TEST_F(ControlTest, AFailedAttemptIsNoProblemYet) {
     controller_inbox.on_link_event({7, LinkClosed{std::nullopt, "nothing answers at 10.0.0.2"}});
     run();
     EXPECT_FALSE(windows_state.problem);
+}
+
+TEST_F(ControlTest, AnOtherDeviceThatRefusesThisOneIsAProblem) {
+    LinkClosed refused{std::nullopt, "the other device is not paired with this one"};
+    refused.refused = true;
+    controller_inbox.on_link_event({7, refused});
+    run();
+    ASSERT_TRUE(windows_state.problem);
+    EXPECT_EQ(windows_state.problem->kind, ProblemKind::not_paired);
 }
 
 TEST_F(ControlTest, QuittingOnPurposeIsNoProblem) {

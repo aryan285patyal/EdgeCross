@@ -4,10 +4,10 @@
 //   ENGINE_BIN=<path to edgecross-engine> npm run test:integration
 import { type ChildProcess, spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { existsSync, mkdtempSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { createConnection } from 'node:net'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { afterEach, beforeAll, describe, expect, it } from 'vitest'
 import type { EngineStatus } from '../../src/shared/engine-status'
 import { EngineClient } from '../../src/main/engine-client'
@@ -25,8 +25,15 @@ function uniqueEndpoint(): string {
 const engines: ChildProcess[] = []
 const clients: EngineClient[] = []
 
-async function startEngine(endpoint: string): Promise<ChildProcess> {
-  const engine = spawn(engineBin, ['--api-only', '--endpoint', endpoint], { stdio: ['ignore', 'pipe', 'pipe'] })
+/** A settings folder of its own, so tests never touch the real one. */
+function settingsHome(): { env: NodeJS.ProcessEnv; keyFile: string } {
+  const home = mkdtempSync(join(tmpdir(), 'edgecross-home-'))
+  const folder = process.platform === 'win32' ? 'EdgeCross' : 'edgecross'
+  return { env: { ...process.env, APPDATA: home, XDG_CONFIG_HOME: home }, keyFile: join(home, folder, 'local-api.key') }
+}
+
+async function startEngine(endpoint: string, env = settingsHome().env): Promise<ChildProcess> {
+  const engine = spawn(engineBin, ['--api-only', '--endpoint', endpoint], { stdio: ['ignore', 'pipe', 'pipe'], env })
   engines.push(engine)
   let output = ''
   await new Promise<void>((resolve, reject) => {
@@ -80,6 +87,31 @@ describe('edgecross-engine local API', () => {
     await startEngine(endpoint)
     const status = await waitForState(makeClient(endpoint), 'connected')
     expect(status).toEqual({ state: 'connected', version: expect.stringMatching(/^\d+\.\d+\.\d+$/) })
+  })
+
+  it('proves that it runs as this user', async () => {
+    const endpoint = uniqueEndpoint()
+    const home = settingsHome()
+    await startEngine(endpoint, home.env)
+    const client = new EngineClient({ endpoint, pollIntervalMs: 100, requestTimeoutMs: 1000, proofKeyFile: home.keyFile })
+    clients.push(client)
+    client.start()
+    expect((await waitForState(client, 'connected')).state).toBe('connected')
+  })
+
+  it('is refused when its key is not the one this user has', async () => {
+    const endpoint = uniqueEndpoint()
+    await startEngine(endpoint)
+    const other = settingsHome().keyFile
+    mkdirSync(dirname(other), { recursive: true })
+    writeFileSync(other, 'ab'.repeat(32))
+    const client = new EngineClient({ endpoint, pollIntervalMs: 100, requestTimeoutMs: 1000, proofKeyFile: other })
+    clients.push(client)
+    client.start()
+    expect(await waitForState(client, 'not-running')).toEqual({
+      state: 'not-running',
+      reason: expect.stringContaining('another program')
+    })
   })
 
   it('reports "not running" before the engine starts and after it stops', async () => {

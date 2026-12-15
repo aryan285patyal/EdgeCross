@@ -8,6 +8,7 @@
 
 #include "edgecross/core/bounded_queue.hpp"
 #include "edgecross/core/input_link.hpp"
+#include "edgecross/core/monitor_watch.hpp"
 #include "edgecross/core/peer_link.hpp"
 
 namespace edgecross::core {
@@ -45,7 +46,24 @@ public:
     // or to unlock it. Does nothing while it is not connected.
     void request_lock(bool locked);
 
+    // For the layout editor (docs/layout.md).
+    void set_layout_events(LayoutEvents events) { layout_events_ = std::move(events); }
+    // Gives the other device this layout, now and after every new connection.
+    void share_layout(const SharedLayout& layout);
+
+    // The round trip to the other device, measured while connected.
+    [[nodiscard]] std::optional<std::chrono::microseconds> round_trip() const { return link_.round_trip(); }
+
+    // Receives what a monitor plugged in or unplugged on either device did to
+    // the layout (issue #13).
+    void set_notice_report(NoticeReport report) { notice_report_ = std::move(report); }
+    // How often to read this device's monitors while connected; for tests.
+    void check_monitors_every(std::chrono::milliseconds interval) { monitor_check_ = MonitorCheck(interval); }
+
 private:
+    void check_monitors();
+    void on_peer_monitors(const DeviceMonitors& theirs);
+    void tell_about(const std::string& device, const MonitorChanges& changes);
     void on_ready(const DeviceInfo& peer) override;
     void on_message(const v1::StreamMessage& message) override;
     void on_message(const v1::DatagramMessage& message) override;
@@ -54,6 +72,7 @@ private:
     void on_peer_problem(const v1::Problem& problem);
     void release_all() noexcept;
 
+    const std::string name_;
     ControlledInbox& inbox_;
     InputReceiver receiver_;
     MonitorSource monitors_;
@@ -63,6 +82,12 @@ private:
     std::string peer_name_;
     std::optional<ProblemKind> failed_;
     bool try_again_ = false;
+    LayoutEvents layout_events_;
+    std::optional<SharedLayout> shared_layout_;
+    DeviceMonitors ours_;                          // as last read, while connected
+    std::optional<DeviceMonitors> peer_monitors_;  // while connected
+    MonitorCheck monitor_check_;
+    NoticeReport notice_report_ = [](const Notice&) {};
 };
 
 }  // namespace edgecross::core

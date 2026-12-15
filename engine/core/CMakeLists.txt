@@ -21,13 +21,26 @@ add_library(edgecross_core
   src/controlled.cpp
   src/tray.cpp
   src/input_watch.cpp
-  src/problem.cpp)
+  src/problem.cpp
+  src/crypto.cpp
+  src/pairing.cpp
+  src/paired_devices.cpp
+  src/pairing_api.cpp
+  src/discovery.cpp
+  src/shared_layout.cpp
+  src/layout_api.cpp
+  src/monitor_watch.cpp
+  src/settings_api.cpp
+  src/log.cpp
+  src/diagnostics.cpp)
 add_library(edgecross::core ALIAS edgecross_core)
+
+find_package(OpenSSL REQUIRED)
 
 target_include_directories(edgecross_core PUBLIC include)
 target_link_libraries(edgecross_core
   PUBLIC nlohmann_json::nlohmann_json edgecross::proto
-  PRIVATE edgecross_warnings)
+  PRIVATE OpenSSL::Crypto edgecross_warnings)
 
 if(EDGECROSS_BUILD_TESTS)
   add_executable(edgecross_core_tests
@@ -51,7 +64,18 @@ if(EDGECROSS_BUILD_TESTS)
     tests/control_test.cpp
     tests/tray_test.cpp
     tests/input_watch_test.cpp
-    tests/problem_test.cpp)
+    tests/problem_test.cpp
+    tests/crypto_test.cpp
+    tests/pairing_test.cpp
+    tests/paired_devices_test.cpp
+    tests/pairing_api_test.cpp
+    tests/discovery_test.cpp
+    tests/shared_layout_test.cpp
+    tests/layout_api_test.cpp
+    tests/monitor_watch_test.cpp
+    tests/settings_api_test.cpp
+    tests/log_test.cpp
+    tests/diagnostics_test.cpp)
   target_link_libraries(edgecross_core_tests
     PRIVATE edgecross::core GTest::gtest_main edgecross_warnings)
   gtest_discover_tests(edgecross_core_tests)

@@ -26,4 +26,14 @@ std::filesystem::path settings_folder() {
     return std::filesystem::path(app_data) / "EdgeCross";
 }
 
+std::string device_name() {
+    wchar_t name[MAX_COMPUTERNAME_LENGTH + 1]{};
+    DWORD length = MAX_COMPUTERNAME_LENGTH + 1;
+    if (!GetComputerNameW(name, &length)) return "Windows PC";
+    const int size = WideCharToMultiByte(CP_UTF8, 0, name, static_cast<int>(length), nullptr, 0, nullptr, nullptr);
+    std::string text(static_cast<std::size_t>(size), '\0');
+    WideCharToMultiByte(CP_UTF8, 0, name, static_cast<int>(length), text.data(), size, nullptr, nullptr);
+    return text;
+}
+
 }  // namespace edgecross::platform

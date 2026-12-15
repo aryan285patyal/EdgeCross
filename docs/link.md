@@ -2,76 +2,14 @@
 
 The Windows PC's keyboard and mouse control the Ubuntu PC over an encrypted
 connection (issue #6). Push the cursor past a screen edge and it appears on the
-other PC (issue #7). For now each PC reads the other's address and certificate,
-and the monitor layout, from a **link file**. Pairing (issue #10), discovery
-(issue #11) and the layout editor (issue #12) will replace it.
+other PC (issue #7). The PCs must be paired first ([pairing.md](pairing.md)).
+Where the monitors stand is set on the Layout screen ([layout.md](layout.md)).
 
 ## Trying it
 
-You need the engine on both PCs ([building](../README.md#building)) and
-`openssl` (included in Ubuntu and in Git for Windows: use Git Bash).
+You need the engine on both PCs ([building](../README.md#building)).
 
-### 1. Make a certificate on each PC
-
-On Ubuntu:
-
-```sh
-mkdir -p ~/.config/edgecross && cd ~/.config/edgecross
-(umask 077; openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes \
-  -days 3650 -subj "/CN=EdgeCross" -keyout device.key -out device.crt)
-```
-
-On Windows, in Git Bash:
-
-```sh
-mkdir -p "$APPDATA/EdgeCross" && cd "$APPDATA/EdgeCross"
-openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes \
-  -days 3650 -subj "//CN=EdgeCross" -keyout device.key -out device.crt
-```
-
-`device.key` is secret: whoever has the Windows key can control the Ubuntu PC.
-It never leaves its PC.
-
-### 2. Exchange the certificates
-
-Copy each PC's `device.crt` (never `device.key`) to the other one and name it
-`peer.crt` there, next to its own files. Use a way you trust, such as a USB
-stick: a swapped certificate would let someone else in.
-
-### 3. Write a link file on each PC
-
-Ubuntu, `~/.config/edgecross/link.json`:
-
-```json
-{
-  "device_name": "Ubuntu",
-  "listen": 24850,
-  "certificate": "device.crt",
-  "private_key": "device.key",
-  "peer_certificate": "peer.crt"
-}
-```
-
-Windows, `%APPDATA%\EdgeCross\link.json`, with the Ubuntu PC's address
-(`hostname -I` shows it there):
-
-```json
-{
-  "device_name": "Windows",
-  "connect": "192.168.1.20:24850",
-  "certificate": "device.crt",
-  "private_key": "device.key",
-  "peer_certificate": "peer.crt"
-}
-```
-
-Relative paths start at the link file's folder. `connect` takes an IP address
-or host name; without a port it uses 24850.
-
-### 4. Start both
-
-Ubuntu first. If its firewall is on, allow the port:
-`sudo ufw allow 24850/udp`.
+### 1. Start both
 
 ```sh
 build/linux/engine/app/edgecross-engine
@@ -81,38 +19,44 @@ build/linux/engine/app/edgecross-engine
 build\windows\engine\app\Release\edgecross-engine.exe
 ```
 
-The engine finds the link file in its folder by itself and shows a tray icon
-([background-engine.md](background-engine.md)). To use another file and no tray
-icon, add `--link <file>`.
+Each shows a tray icon ([background-engine.md](background-engine.md)). If
+Ubuntu's firewall is on, allow the port: `sudo ufw allow 24850/udp`.
 
-When Windows prints *Connected to Ubuntu*, press **Ctrl+Alt+F12** to control
-the Ubuntu PC, and again to come back. Ctrl+C stops the engine; on Windows only
-while you control the Windows PC, because otherwise Ubuntu receives it.
+### 2. Pair them
+
+Pair the PCs once with a 6-digit code ([pairing.md](pairing.md)). Afterwards
+they connect by themselves, also after restarts.
+
+### 3. Control Ubuntu
+
+When the Windows tray says it is connected to Ubuntu, press **Ctrl+Alt+F12** to
+control the Ubuntu PC, and again to come back.
 
 Both PCs must run the same version of EdgeCross. If they cannot work together,
 they say which one to update.
 
-### 5. Describe the monitor layout
+### 4. Describe the monitor layout
 
-To switch at screen edges, tell the Windows PC where the monitors are. When the
-PCs connect, its engine prints their names and sizes:
+To switch at screen edges, arrange the monitors on the **Layout** screen of the
+settings app ([layout.md](layout.md)). That is all most setups need; the rest
+of this step is the older way, a layout written in a file, which is used only
+while the Layout screen has none.
+
+When the PCs connect, the Windows engine prints the monitors' names and sizes:
 
 ```
 Monitors of Windows: DISPLAY1 (301 x 188 mm).
 Monitors of Ubuntu: DP-1 (597 x 336 mm).
 ```
 
-Add a `layout` to the **Windows** link file with the top-left corner of each
-monitor, in millimetres. `x` goes right and `y` goes down. This puts Ubuntu's
+Add a `layout` to `link.json` in the **Windows** PC's settings folder
+([pairing.md](pairing.md#files)) with the top-left corner of each monitor, in
+millimetres. `x` goes right and `y` goes down. This puts Ubuntu's
 monitor directly to the right of the laptop, 100 mm higher:
 
 ```json
 {
   "device_name": "Windows",
-  "connect": "192.168.1.20:24850",
-  "certificate": "device.crt",
-  "private_key": "device.key",
-  "peer_certificate": "peer.crt",
   "layout": {
     "monitors": [
       { "device": "Windows", "monitor": "DISPLAY1", "x": 0, "y": 0 },
@@ -123,7 +67,8 @@ monitor directly to the right of the laptop, 100 mm higher:
 }
 ```
 
-- `device` is the `device_name` of each PC, so the two must differ.
+- `device` is the name of each PC, as the Devices screen shows it: its host
+  name, or the `device_name` in its own `link.json`. The two must differ.
 - Monitors must touch to connect: here 301 is the laptop's width. A gap of up
   to 1 mm still counts, and overlapping is an error. For a monitor on the left
   or on top, use a negative `x` or `y` equal to its own width or height.
@@ -133,8 +78,11 @@ monitor directly to the right of the laptop, 100 mm higher:
   letter, a digit or F1 to F24. Each needs its own last key, and F12 is taken:
   Ctrl+Alt+F12 always works.
 
-Restart the engine after changing the file. If something does not fit, it says
-what when the PCs connect, and the hotkeys still work.
+Restart the engine after changing the file by hand. If something does not fit,
+it says what when the PCs connect, and the hotkeys still work. `dead_corner` and
+`hotkeys` also apply to a layout made on the Layout screen. The Settings screen
+changes `dead_corner`, `hotkeys`, the lock key and the pointer speed without a
+restart ([settings.md](settings.md)).
 
 ### What to check
 
@@ -164,13 +112,89 @@ With a layout:
 - [ ] The jump hotkeys go to the right PC, and returning puts the cursor back
       where it was.
 
+## Without pairing: link files
+
+For development and tests, `--link <file>` runs the link from a **link file**,
+with certificates made and exchanged by hand, without pairing and without a
+tray icon. [testing.md](testing.md) runs two engines on one PC this way. You
+need `openssl` (included in Ubuntu and in Git for Windows: use Git Bash).
+
+### Make a certificate on each PC
+
+On Ubuntu:
+
+```sh
+mkdir -p ~/.config/edgecross && cd ~/.config/edgecross
+(umask 077; openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes \
+  -days 3650 -subj "/CN=EdgeCross" -keyout device.key -out device.crt)
+```
+
+On Windows, in Git Bash:
+
+```sh
+mkdir -p "$APPDATA/EdgeCross" && cd "$APPDATA/EdgeCross"
+openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes \
+  -days 3650 -subj "//CN=EdgeCross" -keyout device.key -out device.crt
+```
+
+`device.key` is secret: whoever has the Windows key can control the Ubuntu PC.
+It never leaves its PC.
+
+### Exchange the certificates
+
+Copy each PC's `device.crt` (never `device.key`) to the other one and name it
+`peer.crt` there, next to its own files. Use a way you trust, such as a USB
+stick: a swapped certificate would let someone else in.
+
+### Write a link file on each PC
+
+Ubuntu, `~/.config/edgecross/link.json`:
+
+```json
+{
+  "device_name": "Ubuntu",
+  "listen": 24850,
+  "certificate": "device.crt",
+  "private_key": "device.key",
+  "peer_certificate": "peer.crt"
+}
+```
+
+Windows, `%APPDATA%\EdgeCross\link.json`, with the Ubuntu PC's address
+(`hostname -I` shows it there):
+
+```json
+{
+  "device_name": "Windows",
+  "connect": "192.168.1.20:24850",
+  "certificate": "device.crt",
+  "private_key": "device.key",
+  "peer_certificate": "peer.crt"
+}
+```
+
+Relative paths start at the link file's folder. `connect` takes an IP address
+or host name; without a port it uses 24850.
+
+### Start both
+
+```sh
+edgecross-engine --link ~/.config/edgecross/link.json
+```
+
+Ctrl+C stops the engine; on Windows only while you control the Windows PC,
+because otherwise Ubuntu receives it. The `layout` and `hotkeys` above work in
+the Windows link file too. Do not keep a link file named `link.json` in the
+settings folder: the background engine reads only settings from there.
+
 ## How it works
 
 - **Transport.** QUIC over UDP (`msquic`), always encrypted with TLS 1.3.
   `engine/net` only moves bytes and reports events; the decisions are in
   `engine/core`, which the tests run without a network.
 - **Certificates.** Each PC presents its self-signed certificate and accepts
-  exactly one: `peer_certificate`. Names and expiry dates do not matter, only
+  only those of the PCs it is paired with ([pairing.md](pairing.md)), or the
+  `peer_certificate` of a link file. Names and expiry dates do not matter, only
   that it is the same certificate and that the other PC has its key. A missing
   or different certificate ends the connection before any data is exchanged, in
   both directions.
@@ -187,10 +211,15 @@ With a layout:
     lost one, and late ones are ignored.
   - Clicks and scrolls repeat the position or totals, so they happen in the
     right place even if the motion before them was lost.
+  - `Ping` and `Pong` datagrams measure the round trip once a second
+    ([discovery.md](discovery.md#latency)).
 - **Layout.** All monitors are on one canvas measured in **millimetres**, so a
   cursor keeps its physical height when it crosses, whatever the resolutions and
-  scaling. Each PC reports its own monitors when the PCs connect. A size that
+  scaling. Each PC reports its own monitors when the PCs connect, and again
+  whenever they change ([layout.md](layout.md#monitors-that-change)). A size that
   makes no sense (none, or only an aspect ratio) is worked out from the pixels.
+  Both PCs share one layout, sent in `LayoutUpdate` messages
+  ([layout.md](layout.md#how-it-works)).
 - **Switching** is decided on the Windows PC, inside the mouse hook. While you
   control Ubuntu it keeps a **virtual cursor** on the canvas and sends exact
   positions instead of totals (D30). If GNOME offers no absolute pointer, or
@@ -223,7 +252,5 @@ With a layout:
 
 - Only Windows can control, and only Ubuntu can be controlled.
 - The layout connects two PCs. More than two come later (D22).
-- Monitors are read when the PCs connect. After plugging in or rearranging one,
-  restart an engine; automatic updates (D23) come later.
 - Without a layout Ubuntu receives movement amounts, so GNOME may apply its own
   pointer acceleration on top of Windows'.

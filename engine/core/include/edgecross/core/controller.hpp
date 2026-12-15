@@ -2,6 +2,7 @@
 
 #include <chrono>
 #include <cstdint>
+#include <map>
 #include <optional>
 #include <string>
 #include <variant>
@@ -9,6 +10,7 @@
 #include "edgecross/core/bounded_queue.hpp"
 #include "edgecross/core/input_link.hpp"
 #include "edgecross/core/layout.hpp"
+#include "edgecross/core/monitor_watch.hpp"
 #include "edgecross/core/peer_link.hpp"
 #include "edgecross/core/remote_mode.hpp"
 
@@ -58,8 +60,8 @@ public:
     // that is waiting.
     void run_once(std::chrono::milliseconds wait);
 
-    // Takes control back and closes the connection.
-    void stop();
+    // Takes control back and closes the connection, telling the other device why.
+    void stop(CloseReason reason = CloseReason::normal);
 
     // Locks the pointer to the device it is on, or unlocks it.
     void set_locked(bool locked) { capture_.set_locked(locked); }
@@ -72,7 +74,28 @@ public:
     // running as administrator is in front. Both devices show it.
     void set_capture_blocked(bool blocked);
 
+    // For the layout editor (docs/layout.md).
+    void set_layout_events(LayoutEvents events) { layout_events_ = std::move(events); }
+    // Gives the other device this layout, now and after every new connection.
+    // From now on, switching uses it too, if it places any monitor.
+    void share_layout(const SharedLayout& layout);
+
+    // The round trip to the other device, measured while connected.
+    [[nodiscard]] std::optional<std::chrono::microseconds> round_trip() const { return link_.round_trip(); }
+
+    // Receives what a monitor plugged in or unplugged on either device did to
+    // the layout (issue #13).
+    void set_notice_report(NoticeReport report) { notice_report_ = std::move(report); }
+    // Hotkeys, dead corners, the lock key and the speed on each other device
+    // by its name (docs/settings.md). Take effect at once.
+    void set_switching(SwitchOptions options, std::map<std::string, double> speeds);
+
+    // How often to read this device's monitors while connected; for tests.
+    void check_monitors_every(std::chrono::milliseconds interval) { monitor_check_ = MonitorCheck(interval); }
+
 private:
+    void check_monitors();
+    void tell_about(const std::string& device, const MonitorChanges& changes);
     void handle(const ControllerInbox::Event& event);
     void on_ready(const DeviceInfo& peer) override;
     void on_message(const v1::StreamMessage& message) override;
@@ -82,6 +105,7 @@ private:
     void on_peer_problem(const v1::Problem& problem);
     void show_problem(std::optional<Problem> problem);
     void on_peer_monitors(const DeviceMonitors& theirs);
+    void apply_layout();
     void set_phase(LinkState::Phase phase);
 
     const std::string name_;
@@ -95,6 +119,15 @@ private:
     LinkState state_;
     std::string peer_name_;
     bool peer_exact_pointer_ = false;
+    std::optional<DeviceMonitors> peer_monitors_;  // while connected
+    DeviceMonitors ours_;                          // as last read, while connected
+    MonitorCheck monitor_check_;
+    std::shared_ptr<const Layout> composed_;  // the layout in use; null if the pointer cannot cross
+    NoticeReport notice_report_ = [](const Notice&) {};
+    SwitchOptions switching_;
+    std::map<std::string, double> speeds_;
+    LayoutEvents layout_events_;
+    std::optional<SharedLayout> shared_layout_;
     bool capture_blocked_ = false;
 };
 

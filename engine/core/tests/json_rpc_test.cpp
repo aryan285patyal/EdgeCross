@@ -2,6 +2,8 @@
 
 #include <gtest/gtest.h>
 
+#include "edgecross/core/crypto.hpp"
+
 #include <string>
 #include <vector>
 
@@ -160,4 +162,20 @@ TEST(JsonRpc, ProblemFixOnlyExistsWithAFix) {
     auto response = call(engine_dispatcher(),
                          R"({"jsonrpc":"2.0","id":1,"method":"problem.fix","params":{"action":"try-again"}})");
     EXPECT_EQ(response["error"]["code"], rpc_error::method_not_found);
+}
+
+TEST(JsonRpc, ProvesKnowledgeOfTheSecret) {
+    JsonRpcDispatcher dispatcher;
+    const std::vector<std::uint8_t> secret{'k', 'e', 'y'};
+    register_proof_method(dispatcher, secret);
+    const std::string nonce(32, 'a');
+    const auto response = nlohmann::json::parse(
+        dispatcher.handle(R"({"jsonrpc":"2.0","id":1,"method":"engine.prove","params":{"nonce":")" + nonce + "\"}}")
+            .value());
+    const std::string message = "EdgeCross local API|" + nonce;
+    EXPECT_EQ(response["result"]["proof"],
+              edgecross::core::to_hex(edgecross::core::hmac_sha256(secret, {reinterpret_cast<const std::uint8_t*>(message.data()), message.size()})));
+    const auto short_nonce = nlohmann::json::parse(
+        dispatcher.handle(R"({"jsonrpc":"2.0","id":2,"method":"engine.prove","params":{"nonce":"abc"}})").value());
+    EXPECT_EQ(short_nonce["error"]["code"], rpc_error::invalid_params);
 }

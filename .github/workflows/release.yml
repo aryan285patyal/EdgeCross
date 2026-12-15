@@ -1,0 +1,123 @@
+name: Release
+
+# Pushing a tag such as v0.1.0 builds the installers and attaches them to a
+# draft GitHub Release (docs/release.md). Check it, then publish it by hand.
+# Run by hand (Actions → Release → Run workflow) to try the installers without
+# a release.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  installer:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - name: Windows .msi
+            runner: windows-2025-vs2026
+            preset: windows
+            target: --win msi
+          - name: Ubuntu .deb
+            runner: ubuntu-26.04
+            preset: linux
+            target: --linux deb
+
+    env:
+      VCPKG_ROOT: ${{ github.workspace }}/../vcpkg
+      VCPKG_DEFAULT_BINARY_CACHE: ${{ github.workspace }}/../vcpkg-cache
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Check that the tag matches the versions
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: bash
+        run: |
+          tag="${GITHUB_REF_NAME#v}"
+          engine=$(sed -n 's/^  VERSION \([0-9.]*\)$/\1/p' CMakeLists.txt)
+          ui=$(jq -r .version ui/package.json)
+          echo "tag $tag, engine $engine, app $ui"
+          [ "$tag" = "$engine" ] && [ "$tag" = "$ui" ]
+
+      - name: Install Linux build tools
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y ninja-build pkg-config libei-dev libportal-dev
+
+      - name: Read vcpkg baseline
+        id: vcpkg
+        shell: bash
+        run: echo "baseline=$(jq -r '.["builtin-baseline"]' vcpkg.json)" >> "$GITHUB_OUTPUT"
+
+      - name: Set up vcpkg
+        shell: bash
+        run: |
+          git clone https://github.com/microsoft/vcpkg "$VCPKG_ROOT"
+          git -C "$VCPKG_ROOT" checkout ${{ steps.vcpkg.outputs.baseline }}
+          if [ "$RUNNER_OS" = "Windows" ]; then "$VCPKG_ROOT/bootstrap-vcpkg.bat" -disableMetrics; else "$VCPKG_ROOT/bootstrap-vcpkg.sh" -disableMetrics; fi
+          mkdir -p "$VCPKG_DEFAULT_BINARY_CACHE"
+
+      - name: Cache vcpkg packages
+        uses: actions/cache@v6
+        with:
+          path: ${{ env.VCPKG_DEFAULT_BINARY_CACHE }}
+          key: vcpkg-${{ matrix.runner }}-${{ hashFiles('vcpkg.json') }}
+
+      - name: Build and test the engine
+        shell: bash
+        run: |
+          cmake --preset ${{ matrix.preset }}
+          cmake --build --preset ${{ matrix.preset }}
+          ctest --preset ${{ matrix.preset }}
+
+      - name: Put the engine where the installer takes it from
+        run: cmake --install build/${{ matrix.preset }} --config Release --prefix ui/engine-stage
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+
+      - name: Build the app and the installer
+        working-directory: ui
+        run: |
+          npm ci
+          npm run build
+          npx electron-builder ${{ matrix.target }} --publish never
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: installer-${{ matrix.preset }}
+          path: |
+            ui/dist/*.msi
+            ui/dist/*.deb
+          if-no-files-found: error
+
+  release:
+    name: Draft the release
+    needs: installer
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          path: installers
+          merge-multiple: true
+
+      - name: Create the draft release with the installers
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" installers/* \
+            --draft --title "EdgeCross ${GITHUB_REF_NAME#v}" --notes-file docs/release-notes.md

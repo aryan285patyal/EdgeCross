@@ -207,12 +207,82 @@ TEST_F(EdgeSwitchTest, AHotkeyEntersInTheMiddleAndLaterWhereThePointerWas) {
     EXPECT_EQ(listener.entered_at, (Point{position.x, position.y}));
 }
 
-TEST_F(EdgeSwitchTest, ANewLayoutEndsRemoteModeAndForgetsThePointersPlace) {
+TEST_F(EdgeSwitchTest, ANewLayoutKeepsThePointerOnItsMonitor) {
     push_right();
-    sw.allow(layout);
+    move(400, 200);  // 40 mm right and 20 mm down: at 40.9 mm x 120 mm on DP-1
+    // DP-1 now shows fewer pixels, and a second monitor of the other machine
+    // was plugged in below the laptop.
+    sw.allow(std::make_shared<const Layout>(std::vector<PlacedMonitor>{
+        {this_device, {"DISPLAY1", {0, 0}, {3000, 2000}, {300, 200}}, {0, 0}},
+        {other_device, {"DP-1", {0, 0}, {1000, 600}, {500, 300}}, {300, 0}},
+        {other_device, {"HDMI-1", {1000, 0}, {1000, 600}, {300, 180}}, {0, 200}}}));
+    EXPECT_TRUE(sw.remote());
+    EXPECT_NEAR(last_position().x, 81.8, 0.01);  // the same place, in the new pixels
+    EXPECT_NEAR(last_position().y, 240, 0.01);
+    move(0, 40);  // 4 mm, now 2 pixels per mm
+    EXPECT_NEAR(last_position().y, 248, 0.01);
+}
+
+TEST_F(EdgeSwitchTest, ThePointerLeavesAMonitorThatWasUnplugged) {
+    push_right();
+    sw.allow(std::make_shared<const Layout>(std::vector<PlacedMonitor>{
+        {this_device, {"DISPLAY1", {0, 0}, {3000, 2000}, {300, 200}}, {0, 0}},
+        {other_device, {"HDMI-1", {-1920, 0}, {1920, 1080}, {530, 300}}, {300, 0}}}));
+    EXPECT_TRUE(sw.remote());
+    EXPECT_NEAR(last_position().x, -960, 0.01);  // the middle of the one that is left
+    EXPECT_NEAR(last_position().y, 540, 0.01);
+}
+
+TEST_F(EdgeSwitchTest, WithoutAMonitorOfTheOtherMachineControlComesBack) {
+    push_right();
+    sw.allow(std::make_shared<const Layout>(std::vector<PlacedMonitor>{
+        {this_device, {"DISPLAY1", {0, 0}, {3000, 2000}, {300, 200}}, {0, 0}}}));
     EXPECT_FALSE(sw.remote());
-    press_hotkey();
-    EXPECT_EQ(listener.entered_at, (Point{1000, 600}));
+    push_right();
+    sw.allow(nullptr);
+    EXPECT_FALSE(sw.remote());
+}
+
+TEST_F(EdgeSwitchTest, TheSpeedOnTheOtherMachineCanBeChanged) {
+    push_right();
+    move(10, 0);
+    SwitchOptions faster;
+    faster.remote_speed = 2;
+    sw.set_options(faster);
+    const PositionEvent before = last_position();
+    move(100, 0);  // 10 mm here, 20 mm there
+    EXPECT_NEAR(last_position().x - before.x, 80, 0.01);  // 4 pixels per mm
+    EXPECT_TRUE(sw.remote());
+}
+
+TEST_F(EdgeSwitchTest, TheLockKeyCanBeAnotherOrNone) {
+    SwitchOptions pause;
+    pause.lock_key = hid::pause;
+    sw.set_options(pause);
+    EXPECT_EQ(sw.on_key(hid::scroll_lock, true), pass);  // an ordinary key now
+    sw.on_key(hid::scroll_lock, false);
+    EXPECT_FALSE(sw.locked());
+    sw.on_key(hid::pause, true);
+    sw.on_key(hid::pause, false);
+    EXPECT_TRUE(sw.locked());
+    EXPECT_EQ(push_right(), pass);
+
+    SwitchOptions none;
+    none.lock_key = std::nullopt;
+    sw.set_options(none);
+    sw.on_key(hid::pause, true);
+    sw.on_key(hid::pause, false);
+    EXPECT_TRUE(sw.locked());  // only the tray menu unlocks now
+    sw.set_locked(false);
+    EXPECT_EQ(push_right(), suppress);
+}
+
+TEST_F(EdgeSwitchTest, NewDeadCornersApplyAtOnce) {
+    SwitchOptions wide;
+    wide.dead_corner = 200;
+    sw.set_options(wide);
+    EXPECT_EQ(sw.on_motion({2999, 150}, {3020, 150}), pass);
+    EXPECT_FALSE(sw.remote());
 }
 
 TEST_F(EdgeSwitchTest, HotkeysCanFollowEachOtherWithoutReleasingTheModifiers) {

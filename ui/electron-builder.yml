@@ -1,0 +1,61 @@
+# Installers for a release (docs/release.md): an .msi for Windows and a .deb for
+# Ubuntu. engine-stage holds the engine and the libraries it needs, from
+# `cmake --install build/<preset> --prefix ui/engine-stage`; they go next to
+# the app, where each finds the other.
+appId: io.github.aryan285patyal.edgecross
+productName: EdgeCross
+artifactName: edgecross-${version}-${arch}.${ext}
+executableName: edgecross-ui
+copyright: Copyright © 2026 EdgeCross contributors
+directories:
+  output: dist
+  buildResources: build-resources
+files:
+  - out/**
+  - package.json
+extraFiles:
+  - from: engine-stage
+    to: .
+    filter:
+      - edgecross-engine
+      - edgecross-engine.exe
+      - '*.dll'
+      - 'libmsquic.so*'
+publish: null
+
+win:
+  target: msi
+  # The .msi shortcut needs an icon, or WiX cannot link the installer.
+  icon: build-resources/icon.ico
+msi:
+  oneClick: false
+  perMachine: false
+  runAfterFinish: true
+  createDesktopShortcut: false
+  createStartMenuShortcut: true
+  shortcutName: EdgeCross
+
+linux:
+  target: deb
+  icon: build-resources/icon.png
+  # Ubuntu matches the window to edgecross-ui.desktop through desktopName.
+  syncDesktopName: true
+  category: Utility
+  maintainer: EdgeCross contributors
+  synopsis: One keyboard and mouse for a Windows PC and an Ubuntu PC
+  description: >-
+    EdgeCross lets the keyboard and mouse of a Windows PC control an Ubuntu PC
+    over the local network, switching at the edge of the screen.
+  desktop:
+    entry:
+      Name: EdgeCross
+      Comment: One keyboard and mouse for two computers
+deb:
+  packageName: edgecross
+  depends:
+    - libei1
+    - libportal1
+    - libgtk-3-0t64
+    - libnss3
+    - libxss1
+    - libasound2t64

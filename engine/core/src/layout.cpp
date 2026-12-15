@@ -96,6 +96,43 @@ bool Layout::connects_devices() const {
     return false;
 }
 
+std::vector<DeviceCrossing> Layout::crossings() const {
+    std::vector<DeviceCrossing> found;
+    for (std::size_t here = 0; here < monitors_.size(); ++here) {
+        if (monitors_[here].device != this_device) continue;
+        for (std::size_t there = 0; there < monitors_.size(); ++there) {
+            if (monitors_[there].device == this_device) continue;
+            for (const Edge edge : {Edge::left, Edge::right, Edge::top, Edge::bottom}) {
+                if (shared_edge(area(monitors_[here]), edge, area(monitors_[there]))) {
+                    found.push_back({here, edge, there});
+                }
+            }
+        }
+    }
+    return found;
+}
+
+std::optional<std::size_t> Layout::find(DeviceIndex device, std::string_view name) const {
+    for (std::size_t i = 0; i < monitors_.size(); ++i) {
+        if (monitors_[i].device == device && monitors_[i].monitor.name == name) return i;
+    }
+    return std::nullopt;
+}
+
+std::optional<CanvasPosition> Layout::carry_over(const Layout& before, const CanvasPosition& position) const {
+    const PlacedMonitor& old = before.monitors_[position.monitor];
+    const auto index = find(old.device, old.monitor.name);
+    if (!index) return std::nullopt;
+    const Rect from = area(old);
+    const Rect to = area(monitors_[*index]);
+    const auto relative = [](double at, double low, double high) {
+        return high > low ? std::clamp((at - low) / (high - low), 0.0, 1.0) : 0.5;
+    };
+    const double x = relative(position.at.x, from.left, from.right);
+    const double y = relative(position.at.y, from.top, from.bottom);
+    return CanvasPosition{*index, {to.left + x * (to.right - to.left), to.top + y * (to.bottom - to.top)}};
+}
+
 std::optional<CanvasPosition> Layout::locate(DeviceIndex device, Point pixel) const {
     for (std::size_t i = 0; i < monitors_.size(); ++i) {
         const Monitor& m = monitors_[i].monitor;
@@ -209,11 +246,8 @@ ComposedLayout compose_layout(const LayoutConfig& config, const std::string& thi
         const std::vector<Monitor>& monitors = here ? this_monitors : other_monitors;
         const auto monitor = std::find_if(monitors.begin(), monitors.end(),
                                           [&](const Monitor& m) { return m.name == place.monitor; });
-        if (monitor == monitors.end()) {
-            result.problems.push_back(place.device + " has no monitor called \"" + place.monitor +
-                                      "\". Its monitors: " + describe(monitors) + ".");
-            continue;
-        }
+        // An unplugged monitor keeps its place, for when it comes back (issue #13).
+        if (monitor == monitors.end()) continue;
         placed.push_back({here ? this_device : other_device, *monitor, place.at});
     }
 

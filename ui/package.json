@@ -1,8 +1,11 @@
 {
   "name": "edgecross-ui",
-  "version": "0.0.1",
+  "version": "0.1.0",
+  "desktopName": "edgecross-ui.desktop",
   "private": true,
   "description": "EdgeCross desktop UI",
+  "homepage": "https://github.com/aryan285patyal/EdgeCross",
+  "author": "EdgeCross contributors",
   "license": "GPL-3.0-only",
   "main": "out/main/index.js",
   "scripts": {
@@ -29,6 +32,7 @@
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
     "electron": "^45.7.0",
+    "electron-builder": "^26.18.0",
     "electron-vite": "^6.0.0",
     "jsdom": "^31.3.0",
     "typescript": "^7.0.2",

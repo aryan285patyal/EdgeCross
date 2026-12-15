@@ -1,5 +1,6 @@
 #include "edgecross/core/remote_mode.hpp"
 
+#include <cmath>
 #include <utility>
 
 namespace edgecross::core {
@@ -85,9 +86,9 @@ Verdict RemoteModeSwitch::on_key(HidUsage usage, bool pressed) {
     if (usage >= key_count) return on_other();
     keys_down_[usage] = pressed;
 
-    if (usage == hid::scroll_lock) {
-        if (pressed && !scroll_lock_down_) set_locked(!locked_);
-        scroll_lock_down_ = pressed;
+    if (usage == options_.lock_key) {
+        if (pressed && !lock_key_down_) set_locked(!locked_);
+        lock_key_down_ = pressed;
         return count(Verdict::pass);
     }
     if (usage == hotkey_down_) {  // auto-repeat or release of a hotkey
@@ -161,8 +162,16 @@ bool RemoteModeSwitch::could_cross_at(Point pixel) const {
 
 void RemoteModeSwitch::move_remote_pointer(Point from, Point to) {
     if (from == to) return;
+    to = {from.x + (to.x - from.x) * options_.remote_speed, from.y + (to.y - from.y) * options_.remote_speed};
     if (!layout_) {
-        forward(MotionEvent{static_cast<int>(to.x - from.x), static_cast<int>(to.y - from.y)}, forwarded_motions_);
+        // Whole pixels only; the rest counts towards the next movement.
+        rest_x_ += to.x - from.x;
+        rest_y_ += to.y - from.y;
+        const double dx = std::trunc(rest_x_);
+        const double dy = std::trunc(rest_y_);
+        rest_x_ -= dx;
+        rest_y_ -= dy;
+        if (dx != 0 || dy != 0) forward(MotionEvent{static_cast<int>(dx), static_cast<int>(dy)}, forwarded_motions_);
         return;
     }
     const CanvasPosition end = moved(*remote_pointer_, from, to);
@@ -185,12 +194,35 @@ void RemoteModeSwitch::set_locked(bool locked) {
 }
 
 void RemoteModeSwitch::allow(std::shared_ptr<const Layout> layout) {
-    leave_remote_mode();  // the pointer's place belongs to the old layout
+    // A new layout of the same devices, such as after a monitor was plugged in
+    // or unplugged (issue #13): the pointer stays on the monitor it is on. If
+    // that monitor is gone, it goes to another one of the same device, so it
+    // is never stranded; without one, control comes back here.
+    std::optional<CanvasPosition> pointer;
+    std::optional<CanvasPosition> local;
+    if (layout_ && layout) {
+        if (remote_pointer_) pointer = layout->carry_over(*layout_, *remote_pointer_);
+        if (!pointer && remote_) pointer = layout->centre_of(other_device);
+        if (local_monitor_ < layout_->monitors().size()) {
+            local = layout->carry_over(*layout_, {local_monitor_, layout_->monitors()[local_monitor_].at});
+        }
+    }
+    if (!pointer || !allowed_) leave_remote_mode();
     allowed_ = true;
     layout_ = std::move(layout);
-    remote_pointer_.reset();
-    const auto local = layout_ ? layout_->centre_of(this_device) : std::nullopt;
+    remote_pointer_ = pointer;
+    if (!local && layout_) local = layout_->centre_of(this_device);
     local_monitor_ = local ? local->monitor : 0;
+    if (remote_) {
+        // Its pixel may have changed with the monitors.
+        const Point pixel = layout_->pixel_at(*remote_pointer_);
+        forward(PositionEvent{pixel.x, pixel.y}, forwarded_motions_);
+    }
+}
+
+void RemoteModeSwitch::set_options(SwitchOptions options) {
+    if (options.lock_key != options_.lock_key) lock_key_down_ = false;
+    options_ = std::move(options);
 }
 
 void RemoteModeSwitch::disallow() {

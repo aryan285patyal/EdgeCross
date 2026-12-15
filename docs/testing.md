@@ -24,7 +24,10 @@ python tools/background_engine_test.py
 
 This one checks the engine as it runs after the login: in the background, only
 once, and independent of the settings app
-([background-engine.md](background-engine.md)).
+([background-engine.md](background-engine.md)). On Ubuntu it also starts two engines that
+must find each other on the network and see each other leave
+([discovery.md](discovery.md)); that needs multicast, which most networks and
+containers allow.
 
 `ENGINE_BIN` names the engine to test, if it is not this checkout's build.
 
@@ -66,7 +69,7 @@ through libei, which nothing measures yet.
 
 ## Fake input by hand
 
-Add `--fake-input` to a normal [link](link.md) command:
+Add `--fake-input` to a [link file](link.md#without-pairing-link-files) command:
 
 ```sh
 edgecross-engine --link link.json --fake-input
