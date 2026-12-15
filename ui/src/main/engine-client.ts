@@ -214,6 +214,15 @@ export class EngineClient extends EventEmitter<{ status: [EngineStatus] }> {
     return this.act('settings.set', changes)
   }
 
+  /** The logs, versions and settings without names (docs/diagnostics.md). */
+  async exportDiagnostics(): Promise<Record<string, unknown>> {
+    const bundle = await this.request('diagnostics.export')
+    if (typeof bundle !== 'object' || bundle === null || Array.isArray(bundle)) {
+      throw new EngineError('The engine sent diagnostics that make no sense.')
+    }
+    return bundle as Record<string, unknown>
+  }
+
   /** The computers discovery found (docs/discovery.md). Starts discovery in the engine if needed. */
   async nearbyDevices(): Promise<NearbyAnswer> {
     return parseNearby(await this.request('devices.nearby'))

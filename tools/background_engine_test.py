@@ -202,6 +202,25 @@ class BackgroundEngineTest(unittest.TestCase):
         self.assertEqual(refused["code"], -32602)
         self.assertIn("F12", refused["message"])
 
+    def test_logs_to_a_file_and_exports_diagnostics_without_names(self):
+        self.settings.mkdir(parents=True, exist_ok=True)
+        self.link_file.write_text(json.dumps({"device_name": "Desk", "hotkeys": {"Ubuntu": "Ctrl+Alt+2"}}),
+                                  encoding="utf-8")
+        self.pair_with_a_device("Ubuntu", "AQID")
+        self.start()
+        log = self.settings / "logs" / "engine.log"
+        self.assertIn("listening on", log.read_text(encoding="utf-8"))
+
+        bundle = self.call("diagnostics.export")["result"]
+        self.assertRegex(bundle["engine"]["version"], r"^\d+\.\d+\.\d+$")
+        self.assertEqual(bundle["pairedDevices"], 1)
+        self.assertEqual(bundle["files"]["link.json"], {"device_name": "this PC", "hotkeys": {"PC 1": "Ctrl+Alt+2"}})
+        self.assertNotIn("paired.json", bundle["files"])
+        self.assertIn("listening on", bundle["logs"]["engine.log"])
+        text = json.dumps(bundle)
+        for secret in ("Desk", "AQID", "local-api"):
+            self.assertNotIn(secret, text)
+
     def test_rejects_a_code_that_is_not_six_digits(self):
         self.start()
         answer = self.call("pairing.enterCode", {"address": "192.0.2.1", "code": "12345"})

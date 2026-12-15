@@ -49,6 +49,7 @@ function fakeApi(snapshot: EngineSnapshot, theme: ThemeChoice) {
         problem: null
       })),
       setSettings: vi.fn(async () => ({})),
+      exportDiagnostics: vi.fn(async () => ({ canceled: true as const })),
       platform: 'linux',
       onShowScreen: vi.fn((listener: typeof onShowScreen) => {
         onShowScreen = listener

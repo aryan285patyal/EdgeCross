@@ -242,6 +242,8 @@ describe('EngineClient and pairing', () => {
           return { jsonrpc: '2.0', id: request.id, result: { devices: [], placements: [], editedAt: null } }
         case 'layout.set':
           return { jsonrpc: '2.0', id: request.id, error: { code: -32602, message: 'DP-1 of Ubuntu is placed twice.' } }
+        case 'diagnostics.export':
+          return { jsonrpc: '2.0', id: request.id, result: { format: 1, logs: {} } }
         case 'settings.get':
           return { jsonrpc: '2.0', id: request.id, result: settingsResult }
         case 'settings.set':
@@ -328,6 +330,15 @@ describe('EngineClient and pairing', () => {
     const changes = { speeds: { Ubuntu: 9 } }
     await expect(client.setSettings(changes)).rejects.toThrow(/^The speed for Ubuntu is 9\.$/)
     expect(requests).toContainEqual(expect.objectContaining({ method: 'settings.set', params: changes }))
+  })
+
+  it('gathers the diagnostics', async () => {
+    const endpoint = uniqueEndpoint()
+    await startFakeEngine(endpoint, pairingEngine([], { state: 'idle' }))
+    const client = makeClient(endpoint)
+    client.start()
+    await waitForState(client, 'connected')
+    expect(await client.exportDiagnostics()).toEqual({ format: 1, logs: {} })
   })
 
   it('passes on what the engine says is wrong, as it says it', async () => {
