@@ -42,6 +42,7 @@ void run_controller(const core::LinkConfig& config, const core::ConnectTo& peer,
                                 config.layout, host.report, host.state_changed);
 
     controller.set_layout_events(host.layout_events);
+    controller.set_notice_report(host.notice);
 
     host.state_changed({});
     host.report("Connecting to " + peer.host + ", UDP port " + std::to_string(peer.port) + ".");

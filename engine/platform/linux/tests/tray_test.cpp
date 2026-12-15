@@ -287,6 +287,25 @@ TEST_F(TrayTest, ShowsANotificationThatOpensTheDetails) {
     EXPECT_TRUE(notifications.shown[1].starts_with("42: Remote control was not allowed"));  // replaces the first
 }
 
+TEST_F(TrayTest, ANoticeHasItsOwnNotificationThatOpensTheLayout) {
+    Notifications notifications(desktop_for_test());
+    std::atomic<int> last{-1};
+    const auto tray = platform::make_tray([&](TrayAction action) { last = static_cast<int>(action); });
+    tray->notify(core::problem_here(core::ProblemKind::connection_lost, "Ubuntu"));
+    ASSERT_TRUE(wait_for([&] { return notifications.shown.size() == 1; }));
+    tray->inform({"The monitors changed", "HDMI-1 of Ubuntu was unplugged."});
+    ASSERT_TRUE(wait_for([&] { return notifications.shown.size() == 2; }));
+    EXPECT_EQ(notifications.shown[1], "0: The monitors changed | HDMI-1 of Ubuntu was unplugged.");  // not the problem's
+
+    notifications.click(43);
+    ASSERT_TRUE(wait_for([&] { return last == static_cast<int>(TrayAction::show_layout); }));
+    notifications.click(42);
+    ASSERT_TRUE(wait_for([&] { return last == static_cast<int>(TrayAction::show_problem); }));
+    tray->inform({"The monitors changed", "HDMI-1 of Ubuntu is back in its place."});
+    ASSERT_TRUE(wait_for([&] { return notifications.shown.size() == 3; }));
+    EXPECT_TRUE(notifications.shown[2].starts_with("43: "));  // replaces the first notice
+}
+
 TEST_F(TrayTest, WorksWithoutANotificationServer) {
     std::atomic<int> last{-1};
     const auto tray = platform::make_tray([&](TrayAction action) { last = static_cast<int>(action); });

@@ -104,14 +104,29 @@ public:
     }
 
     void notify(const core::Problem& problem) override {
+        post_notification({problem.title, problem.details, true, core::TrayAction::show_problem});
+    }
+
+    void inform(const core::Notice& notice) override {
+        post_notification({notice.title, notice.details, false, core::TrayAction::show_layout});
+    }
+
+private:
+    struct Notification {
+        std::string title;
+        std::string details;
+        bool warning = false;
+        core::TrayAction on_click = core::TrayAction::show_problem;
+    };
+
+    void post_notification(Notification notification) {
         {
             const std::lock_guard lock(mutex_);
-            notification_ = problem;
+            notification_ = std::move(notification);
         }
         PostMessageW(window_, notify_message, 0, 0);
     }
 
-private:
     void run(std::promise<void> ready) {
         // Windows otherwise scales the menu and the icon, which makes them blurry.
         SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
@@ -175,7 +190,7 @@ private:
                 } else if (LOWORD(lparam) == NIN_SELECT || LOWORD(lparam) == NIN_KEYSELECT) {
                     on_action_(core::TrayAction::open_settings);
                 } else if (LOWORD(lparam) == NIN_BALLOONUSERCLICK) {
-                    on_action_(core::TrayAction::show_problem);
+                    on_action_(on_click_);  // what the notification shown last is about
                 }
                 return true;
             case WM_ENDSESSION:
@@ -231,17 +246,18 @@ private:
     // Windows 10 and 11 show this as a notification of their own, which
     // replaces the one before.
     void show_notification(HWND window) {
-        std::optional<core::Problem> problem;
+        std::optional<Notification> notification;
         {
             const std::lock_guard lock(mutex_);
-            problem = std::exchange(notification_, std::nullopt);
+            notification = std::exchange(notification_, std::nullopt);
         }
-        if (!problem) return;
+        if (!notification) return;
+        on_click_ = notification->on_click;
         NOTIFYICONDATAW data = icon_data(window);
         data.uFlags = NIF_INFO;
-        data.dwInfoFlags = NIIF_WARNING | NIIF_RESPECT_QUIET_TIME;
-        to_wide(problem->title).copy(data.szInfoTitle, std::size(data.szInfoTitle) - 1);
-        to_wide(problem->details).copy(data.szInfo, std::size(data.szInfo) - 1);
+        data.dwInfoFlags = (notification->warning ? NIIF_WARNING : NIIF_INFO) | NIIF_RESPECT_QUIET_TIME;
+        to_wide(notification->title).copy(data.szInfoTitle, std::size(data.szInfoTitle) - 1);
+        to_wide(notification->details).copy(data.szInfo, std::size(data.szInfo) - 1);
         Shell_NotifyIconW(NIM_MODIFY, &data);  // no icon yet: the tray menu still says it
     }
 
@@ -268,7 +284,8 @@ private:
     const std::function<void()> on_session_end_;
     std::mutex mutex_;
     core::TrayView view_;
-    std::optional<core::Problem> notification_;  // not shown yet
+    std::optional<Notification> notification_;  // not shown yet
+    core::TrayAction on_click_ = core::TrayAction::show_problem;  // only on the window's thread
     std::thread thread_;
     HWND window_ = nullptr;  // set before the constructor returns
     // Only used on the tray's thread:

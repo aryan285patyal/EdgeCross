@@ -18,7 +18,32 @@ void Controller::run_once(std::chrono::milliseconds wait) {
     for (auto event = inbox_.queue_.wait_pop(wait); event; event = inbox_.queue_.pop()) handle(*event);
     sender_.flush();
     link_.close_if_events_were_lost(inbox_.queue_.dropped());
-    link_.ping_if_due(std::chrono::steady_clock::now());
+    const auto now = std::chrono::steady_clock::now();
+    link_.ping_if_due(now);
+    if (link_.ready() && monitor_check_.due(now)) check_monitors();
+}
+
+// Monitors plugged in, unplugged or changed here while connected (issue #13).
+void Controller::check_monitors() {
+    DeviceMonitors now = monitors_();
+    // Every device has a monitor, so none means they could not be read this time.
+    if (now.monitors.empty()) return;
+    const MonitorChanges changes = compare_monitors(ours_.monitors, now.monitors);
+    if (!changes.any()) return;
+    const bool were_known = !ours_.monitors.empty();
+    ours_ = std::move(now);
+    link_.send_monitors(ours_);
+    if (!peer_monitors_) return;
+    apply_layout();
+    if (were_known) tell_about(name_, changes);
+}
+
+void Controller::tell_about(const std::string& device, const MonitorChanges& changes) {
+    // Without a layout the pointer never crossed at an edge, so nothing changed for the user.
+    if (!layout_ || layout_->placements.empty()) return;
+    const Notice notice = monitors_changed(device, changes, *layout_, composed_.get(), peer_name_);
+    link_.report(notice.details);
+    notice_report_(notice);
 }
 
 void Controller::stop(CloseReason reason) {
@@ -51,7 +76,9 @@ void Controller::handle(const ControllerInbox::Event& event) {
 void Controller::on_ready(const DeviceInfo& peer) {
     peer_name_ = display_name(peer);
     link_.report_connected(peer);
-    link_.send_monitors(monitors_());
+    ours_ = monitors_();
+    monitor_check_.restart(std::chrono::steady_clock::now());
+    link_.send_monitors(ours_);
     link_.send_lock(*state_.locked);
     if (shared_layout_) link_.send_layout(*shared_layout_);
     if (capture_blocked_) {
@@ -129,18 +156,22 @@ void Controller::share_layout(const SharedLayout& layout) {
 }
 
 void Controller::on_peer_monitors(const DeviceMonitors& theirs) {
-    peer_monitors_ = theirs;
+    const std::optional<DeviceMonitors> before = std::exchange(peer_monitors_, theirs);
     peer_exact_pointer_ = theirs.exact_pointer;
     layout_events_.peer_monitors(peer_name_, theirs);
     link_.report("Monitors of " + peer_name_ + ": " + describe(theirs.monitors) + ".");
     apply_layout();
+    // The first ones of a connection are no change.
+    if (!before) return;
+    const MonitorChanges changes = compare_monitors(before->monitors, theirs.monitors);
+    if (changes.any()) tell_about(peer_name_, changes);
 }
 
 // Arranges this device's and the other one's monitors as layout_ says, and
 // lets the pointer cross where they touch.
 void Controller::apply_layout() {
     const DeviceMonitors& theirs = *peer_monitors_;
-    const std::vector<Monitor> ours = monitors_().monitors;
+    const std::vector<Monitor>& ours = ours_.monitors;
     link_.report("Monitors of " + name_ + ": " + describe(ours) + ".");
     ComposedLayout composed;
     if (layout_) composed = compose_layout(*layout_, name_, ours, peer_name_, theirs.monitors);
@@ -148,11 +179,13 @@ void Controller::apply_layout() {
     if (composed.layout && !theirs.exact_pointer) {
         link_.report(peer_name_ + " cannot place its pointer exactly, so it gets movement amounts instead.");
     }
+    composed_ = composed.layout;
     capture_.allow_remote_mode(std::move(composed.layout));
 }
 
 void Controller::on_disconnected() {
     peer_monitors_.reset();
+    composed_.reset();
     capture_.disallow_remote_mode();
     if (sender_.active()) link_.report("The connection was lost, so this device has control again.");
     sender_.reset();

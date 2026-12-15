@@ -35,8 +35,8 @@ here too, unless you are editing.
   their edges are less than 1 mm apart; covering each other by more than that
   is refused.
 - **Monitors not placed yet** start to the right of everything placed, side by
-  side and sorted by name. A placement for a monitor that is gone is dropped
-  the next time the layout is saved.
+  side and sorted by name. The place of an unplugged monitor is kept, also when
+  the layout is saved without it ([below](#monitors-that-change)).
 - **Sharing.** After `Hello`, each PC sends its layout in a `LayoutUpdate`
   message ([peer.proto](../proto/edgecross/v1/peer.proto)) with when and where
   it was last edited. A PC that receives a newer layout keeps it and saves it;
@@ -72,11 +72,44 @@ here too, unless you are editing.
 - The settings app reads and saves the layout with `layout.get` and `layout.set`
   ([ipc.md](ipc.md#layoutget-and-layoutset)).
 
+## Monitors that change
+
+Plug a monitor in or out, or change its resolution, while the PCs are connected,
+and the layout follows within about 2 seconds (issue #13, D23):
+
+- **Unplugged:** it leaves the layout. The other monitors stay where they are,
+  and the pointer crosses only where those touch. Its place is remembered.
+- **Plugged in again:** it is back in its remembered place.
+- **New:** a monitor that was never placed is left out until you drag it to
+  where it stands on the Layout screen.
+- **Another resolution:** the monitor keeps its place. Its size in millimetres
+  stays the same if the monitor reports it; otherwise it follows from the
+  pixels, so the edges may change.
+- **The pointer** stays on the monitor it is on, at the same place on the
+  screen. If that monitor was unplugged, it goes to the middle of another
+  monitor of the same PC; if that PC has no monitor in the layout any more,
+  control comes back to Windows.
+
+Both PCs then show a notification that says what changed and where the pointer
+crosses now, such as: *HDMI-1 of Ubuntu was unplugged. The pointer crosses to
+Ubuntu at the right edge of DISPLAY1.* Clicking it opens the Layout screen. If the
+pointer cannot cross any more, the notification says so; the hotkey still
+switches.
+
+How it works:
+
+- Each PC reads its own monitors every 2 seconds while the PCs are connected,
+  and sends them in a new `MonitorInfo` when they changed. A reading without any
+  monitor is ignored: it means that they could not be read. Windows, which
+  decides where the pointer crosses, then puts the monitors together again; Ubuntu
+  does the same, only to tell the user.
+- A monitor that comes back to a place another one was moved to in the meantime
+  overlaps it, and then the pointer cannot cross until one of them is moved on
+  the Layout screen.
+
 ## Limits for now
 
 - Two PCs. More come later (D22).
-- Monitors are read when the PCs connect. After plugging in or rearranging one,
-  reconnect; automatic updates (issue #13, D23) come later.
 
 ## Manual checklist
 
@@ -88,3 +121,10 @@ here too, unless you are editing.
 - [ ] Save while the PCs are not connected, then connect: the other PC uses it.
 - [ ] Drop a monitor on top of another: it goes back.
 - [ ] Restart both engines: the layout is still there.
+- [ ] While controlling Ubuntu, with the pointer on its second monitor, unplug
+      that monitor: the pointer moves to the other Ubuntu monitor, and both PCs
+      say that it was unplugged and where the pointer crosses now.
+- [ ] Plug it in again: it is back in its place, and the pointer reaches it.
+- [ ] Change the resolution of a Windows monitor: the pointer still crosses at
+      the same height.
+- [ ] Click the notification: the Layout screen opens.

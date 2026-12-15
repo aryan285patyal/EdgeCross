@@ -208,8 +208,14 @@ function sharedEdge(a: Bounds, b: Bounds): Omit<Crossing, 'key'> | null {
   return null
 }
 
-/** The placements to save: positions rounded to a tenth of a millimetre. */
-export function toPlacements(monitors: CanvasMonitor[]): Placement[] {
+/**
+ * The placements to save: positions rounded to a tenth of a millimetre. The
+ * `saved` places of monitors that are not on the canvas, because they are
+ * unplugged, are kept for when they come back.
+ */
+export function toPlacements(monitors: CanvasMonitor[], saved: Placement[] = []): Placement[] {
   const round = (value: number): number => Math.round(value * 10) / 10
-  return monitors.map((m) => ({ device: m.device, monitor: m.monitor, x: round(m.x), y: round(m.y) }))
+  const shown = new Set(monitors.map((m) => m.key))
+  const away = saved.filter((place) => !shown.has(monitorKey(place.device, place.monitor)))
+  return [...monitors.map((m) => ({ device: m.device, monitor: m.monitor, x: round(m.x), y: round(m.y) })), ...away]
 }

@@ -31,6 +31,8 @@ function windowColor(): string {
 
 /** The engine starts the app with this when a problem notification was clicked. */
 const problemArgument = '--problem'
+/** The engine opens the Layout screen with it, after the monitors changed (docs/layout.md). */
+const layoutArgument = '--layout'
 
 let mainWindow: BrowserWindow | null = null
 let problemWindow: BrowserWindow | null = null
@@ -103,6 +105,7 @@ function showProblemWindow(): void {
 
 function showWindowFor(argv: readonly string[]): void {
   if (argv.includes(problemArgument)) showProblemWindow()
+  else if (argv.includes(layoutArgument)) showScreen('layout')
   else showMainWindow()
 }
 

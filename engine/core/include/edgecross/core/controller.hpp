@@ -9,6 +9,7 @@
 #include "edgecross/core/bounded_queue.hpp"
 #include "edgecross/core/input_link.hpp"
 #include "edgecross/core/layout.hpp"
+#include "edgecross/core/monitor_watch.hpp"
 #include "edgecross/core/peer_link.hpp"
 #include "edgecross/core/remote_mode.hpp"
 
@@ -81,7 +82,15 @@ public:
     // The round trip to the other device, measured while connected.
     [[nodiscard]] std::optional<std::chrono::microseconds> round_trip() const { return link_.round_trip(); }
 
+    // Receives what a monitor plugged in or unplugged on either device did to
+    // the layout (issue #13).
+    void set_notice_report(NoticeReport report) { notice_report_ = std::move(report); }
+    // How often to read this device's monitors while connected; for tests.
+    void check_monitors_every(std::chrono::milliseconds interval) { monitor_check_ = MonitorCheck(interval); }
+
 private:
+    void check_monitors();
+    void tell_about(const std::string& device, const MonitorChanges& changes);
     void handle(const ControllerInbox::Event& event);
     void on_ready(const DeviceInfo& peer) override;
     void on_message(const v1::StreamMessage& message) override;
@@ -106,6 +115,10 @@ private:
     std::string peer_name_;
     bool peer_exact_pointer_ = false;
     std::optional<DeviceMonitors> peer_monitors_;  // while connected
+    DeviceMonitors ours_;                          // as last read, while connected
+    MonitorCheck monitor_check_;
+    std::shared_ptr<const Layout> composed_;  // the layout in use; null if the pointer cannot cross
+    NoticeReport notice_report_ = [](const Notice&) {};
     LayoutEvents layout_events_;
     std::optional<SharedLayout> shared_layout_;
     bool capture_blocked_ = false;

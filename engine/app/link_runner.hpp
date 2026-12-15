@@ -7,6 +7,7 @@
 #include <string>
 
 #include "edgecross/core/link_config.hpp"
+#include "edgecross/core/monitor_watch.hpp"
 #include "edgecross/core/peer_link.hpp"
 #include "edgecross/core/remote_mode.hpp"
 #include "edgecross/core/shared_layout.hpp"
@@ -50,6 +51,8 @@ struct LinkHost {
     std::function<std::optional<core::SharedLayout>()> take_layout = [] {
         return std::optional<core::SharedLayout>();
     };
+    // What a monitor plugged in or unplugged did to the layout (issue #13).
+    core::NoticeReport notice = [](const core::Notice&) {};
 };
 
 // What run_controller() needs from the platform.

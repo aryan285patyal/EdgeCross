@@ -84,6 +84,11 @@ public:
                 {"problem", status_.problem ? core::to_json(*status_.problem) : nlohmann::json(nullptr)},
                 {"pairing", to_json(pairing_)}};
     }
+    // A notification that is no problem (issue #13).
+    void inform(const core::Notice& notice) {
+        const std::lock_guard lock(mutex_);
+        if (tray_ != nullptr) tray_->inform(notice);
+    }
     void set_pairing(const PairingState& state) {
         const std::lock_guard lock(mutex_);
         pairing_ = state;
@@ -318,6 +323,7 @@ private:
                 core::SharedLayout layout = layouts_.layout();
                 return layout.edited() ? std::optional(std::move(layout)) : std::nullopt;
             };
+            host.notice = [this](const core::Notice& notice) { status_.inform(notice); };
             // Tell the connected device when it was removed here, so it removes this one too.
             host.stop_reason = [this] {
                 const auto peer = connected_.certificate();
@@ -367,10 +373,10 @@ private:
     const core::StatusReport report_ = status_printer();
 };
 
-void open_settings(ShownStatus& status, bool show_problem) {
+void open_settings(ShownStatus& status, SettingsPage page) {
     std::string notice;
     try {
-        open_settings_app(show_problem);
+        open_settings_app(page);
     } catch (const std::exception& error) {
         notice = std::string("Cannot open the settings: ") + error.what();
     }
@@ -387,8 +393,9 @@ void run_link_and_tray(const fs::path& folder, PairedStore& store, StopRequest& 
             case core::TrayAction::unlock: requests.lock(false); break;
             case core::TrayAction::try_again: requests.try_again(); break;
             case core::TrayAction::ask_other_device: requests.ask_other_device(); break;
-            case core::TrayAction::open_settings: open_settings(status, false); break;
-            case core::TrayAction::show_problem: open_settings(status, true); break;
+            case core::TrayAction::open_settings: open_settings(status, SettingsPage::main); break;
+            case core::TrayAction::show_problem: open_settings(status, SettingsPage::problem); break;
+            case core::TrayAction::show_layout: open_settings(status, SettingsPage::layout); break;
             case core::TrayAction::quit: stop.request(); break;
         }
     };
