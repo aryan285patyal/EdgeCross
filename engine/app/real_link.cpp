@@ -14,7 +14,6 @@
 #include "edgecross/version.hpp"
 
 #ifdef _WIN32
-#include "edgecross/platform/elevation.hpp"
 #include "edgecross/platform/monitors.hpp"
 #include "edgecross/platform/windows_capture.hpp"
 #include "edgecross/platform/windows_clipboard.hpp"
@@ -52,22 +51,27 @@ void run_link(const core::LinkConfig& config, const LinkHost& host) {
     if (peer == nullptr) {
         throw std::runtime_error("Windows can only control the other PC for now");
     }
+    const platform::WindowsCapture* capture = nullptr;
     const auto start_capture = [&](core::CaptureListener& listener) {
         platform::CaptureOptions options;
         options.switching = config.switching;
-        return std::make_unique<platform::WindowsCapture>(listener, options);
+        auto started = std::make_unique<platform::WindowsCapture>(listener, options);
+        capture = started.get();
+        return started;
     };
+    // Only run_controller() asks, while the capture exists.
+    const auto capture_blocked = [&] { return capture != nullptr && capture->input_blocked(); };
     // Windows cannot be controlled yet, so nobody will place its pointer.
     const auto monitors = [] { return core::DeviceMonitors{platform::read_monitors(), false}; };
-    ControllerPlatform platform{start_capture, monitors, &platform::elevated_app_in_front};
+    ControllerPlatform parts{start_capture, monitors, capture_blocked};
     std::unique_ptr<platform::WindowsClipboard> clipboard;
     try {
         clipboard = std::make_unique<platform::WindowsClipboard>();
-        platform.clipboard = clipboard.get();
+        parts.clipboard = clipboard.get();
     } catch (const std::system_error& error) {
         host.report(std::string("The clipboard cannot be shared: ") + error.what() + ".");
     }
-    run_controller(config, *peer, platform, host);
+    run_controller(config, *peer, parts, host);
 }
 
 #elif defined(__linux__)

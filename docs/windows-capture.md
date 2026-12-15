@@ -81,7 +81,8 @@ privileges:
 - **The lock screen and UAC prompts** run on a secure desktop that hooks
   cannot see.
 - **Elevated apps:** while an app running as administrator has focus, its
-  input is not captured.
+  input is not captured. If that keeps you from reaching Ubuntu, both PCs say
+  so ([problems.md](problems.md#an-app-running-as-administrator-is-in-front)).
 - **Apps that confine the cursor** (`ClipCursor`), such as games and
   game-streaming clients, stop the cursor from being held at the centre while
   they are in the foreground.

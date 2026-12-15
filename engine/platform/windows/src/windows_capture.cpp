@@ -16,7 +16,9 @@
 #include <utility>
 #include <vector>
 
+#include "edgecross/core/input_watch.hpp"
 #include "edgecross/core/scancode.hpp"
+#include "edgecross/platform/elevation.hpp"
 #include "physical_pixels.hpp"
 #include "warp_filter.hpp"
 
@@ -29,6 +31,8 @@ using core::Verdict;
 // Thread messages for the hook thread.
 constexpr UINT run_tasks_message = WM_APP + 1;     // see Impl::post()
 constexpr UINT apply_cursor_message = WM_APP + 2;  // hide/hold or restore the cursor
+
+constexpr UINT watch_input_milliseconds = 250;
 
 // OCR_HELP is missing from the SDK's OCR_* list.
 constexpr DWORD ocr_help = 32651;
@@ -140,17 +144,50 @@ struct WindowsCapture::Impl final : core::CaptureListener {
             return;
         }
         switch_.set_locked((GetKeyState(VK_SCROLL) & 1) != 0);
+        const UINT_PTR watch_timer = SetTimer(nullptr, 0, watch_input_milliseconds, nullptr);
         ready.set_value(0);
 
         while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
             if (msg.message == run_tasks_message) run_tasks();
             if (msg.message == apply_cursor_message) apply_cursor_mode();
+            if (msg.message == WM_TIMER) watch_input();
         }
+        KillTimer(nullptr, watch_timer);
 
         switch_.leave_remote_mode();
         apply_cursor_mode();  // the posted message would never be read now
         UnhookWindowsHookEx(mouse);
         UnhookWindowsHookEx(keyboard);
+    }
+
+    // Windows does not call the hooks while an app running as administrator is
+    // in front, so look for input that they missed. Only input that should have
+    // gone to the other device counts: working in such an app is fine.
+    void watch_input() {
+        LASTINPUTINFO last_input{sizeof(LASTINPUTINFO), 0};
+        GetLastInputInfo(&last_input);
+        core::InputWatch::Sample sample;
+        sample.last_input = last_input.dwTime;
+        sample.captured = calls_.load(std::memory_order_relaxed);
+        sample.wants_other_device = switch_.remote() || cursor_could_cross();
+        // Opening the app's process takes long for a thread that hooks wait for,
+        // so it is only done when input went missing.
+        const bool blocked = input_watch_.update(sample, &platform::elevated_app_in_front);
+        // The input goes to the app on this PC anyway, so show the cursor here.
+        if (blocked) switch_.leave_remote_mode();
+        input_blocked_.store(blocked);
+    }
+
+    // For a new connection: the user may not even want to cross now.
+    void forget_blocked_input() {
+        input_watch_ = {};
+        input_blocked_.store(false);
+    }
+
+    bool cursor_could_cross() {
+        const PhysicalPixels physical;
+        POINT cursor{};
+        return GetCursorPos(&cursor) && switch_.could_cross_at(to_point(cursor));
     }
 
     static LRESULT CALLBACK keyboard_proc(int code, WPARAM wparam, LPARAM lparam) {
@@ -291,6 +328,8 @@ struct WindowsCapture::Impl final : core::CaptureListener {
     DWORD thread_id_ = 0;
     bool cursor_held_ = false;  // hook thread only
     POINT return_point_{};      // where the cursor goes when remote mode ends; hook thread only
+    core::InputWatch input_watch_;            // hook thread only
+    std::atomic<bool> input_blocked_{false};  // written by the hook thread, read by any
     WarpFilter warp_filter_;    // hook thread only
     std::mutex tasks_mutex_;
     std::vector<std::function<void()>> tasks_;
@@ -341,7 +380,10 @@ void WindowsCapture::leave_remote_mode() {
 }
 
 void WindowsCapture::allow_remote_mode(std::shared_ptr<const core::Layout> layout) {
-    impl_->post([impl = impl_.get(), layout = std::move(layout)] { impl->switch_.allow(layout); });
+    impl_->post([impl = impl_.get(), layout = std::move(layout)] {
+        impl->forget_blocked_input();
+        impl->switch_.allow(layout);
+    });
 }
 
 void WindowsCapture::disallow_remote_mode() {
@@ -363,6 +405,8 @@ void WindowsCapture::set_locked(bool locked) {
 }
 
 bool WindowsCapture::remote() const noexcept { return impl_->remote_.load(); }
+
+bool WindowsCapture::input_blocked() const noexcept { return impl_->input_blocked_.load(); }
 
 core::CaptureStats WindowsCapture::stats() const { return impl_->switch_.stats(); }
 

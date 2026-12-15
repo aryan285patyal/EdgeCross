@@ -22,6 +22,7 @@ add_library(edgecross_core
   src/controller.cpp
   src/controlled.cpp
   src/tray.cpp
+  src/input_watch.cpp
   src/problem.cpp
   src/crypto.cpp
   src/pairing.cpp
@@ -64,6 +65,7 @@ if(EDGECROSS_BUILD_TESTS)
     tests/input_link_test.cpp
     tests/control_test.cpp
     tests/tray_test.cpp
+    tests/input_watch_test.cpp
     tests/problem_test.cpp
     tests/crypto_test.cpp
     tests/pairing_test.cpp
