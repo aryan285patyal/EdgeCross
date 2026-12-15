@@ -3,8 +3,7 @@
 The Windows PC's keyboard and mouse control the Ubuntu PC over an encrypted
 connection (issue #6). Push the cursor past a screen edge and it appears on the
 other PC (issue #7). The PCs must be paired first ([pairing.md](pairing.md)).
-For now the monitor layout is written in a file; the layout editor (issue #12)
-will replace it.
+Where the monitors stand is set on the Layout screen ([layout.md](layout.md)).
 
 ## Trying it
 
@@ -38,8 +37,12 @@ they say which one to update.
 
 ### 4. Describe the monitor layout
 
-To switch at screen edges, tell the Windows PC where the monitors are. When the
-PCs connect, its engine prints their names and sizes:
+To switch at screen edges, arrange the monitors on the **Layout** screen of the
+settings app ([layout.md](layout.md)). That is all most setups need; the rest
+of this step is the older way, a layout written in a file, which is used only
+while the Layout screen has none.
+
+When the PCs connect, the Windows engine prints the monitors' names and sizes:
 
 ```
 Monitors of Windows: DISPLAY1 (301 x 188 mm).
@@ -76,7 +79,8 @@ monitor directly to the right of the laptop, 100 mm higher:
   Ctrl+Alt+F12 always works.
 
 Restart the engine after changing the file. If something does not fit, it says
-what when the PCs connect, and the hotkeys still work.
+what when the PCs connect, and the hotkeys still work. `dead_corner` and
+`hotkeys` also apply to a layout made on the Layout screen.
 
 ### What to check
 
@@ -211,6 +215,8 @@ settings folder: the background engine reads only settings from there.
   cursor keeps its physical height when it crosses, whatever the resolutions and
   scaling. Each PC reports its own monitors when the PCs connect. A size that
   makes no sense (none, or only an aspect ratio) is worked out from the pixels.
+  Both PCs share one layout, sent in `LayoutUpdate` messages
+  ([layout.md](layout.md#how-it-works)).
 - **Switching** is decided on the Windows PC, inside the mouse hook. While you
   control Ubuntu it keeps a **virtual cursor** on the canvas and sends exact
   positions instead of totals (D30). If GNOME offers no absolute pointer, or
@@ -244,6 +250,6 @@ settings folder: the background engine reads only settings from there.
 - Only Windows can control, and only Ubuntu can be controlled.
 - The layout connects two PCs. More than two come later (D22).
 - Monitors are read when the PCs connect. After plugging in or rearranging one,
-  restart an engine; automatic updates (D23) come later.
+  reconnect; automatic updates (D23) come later.
 - Without a layout Ubuntu receives movement amounts, so GNOME may apply its own
   pointer acceleration on top of Windows'.

@@ -2,7 +2,13 @@
 import { hostname, networkInterfaces } from 'node:os'
 import { join } from 'node:path'
 import { app, BrowserWindow, ipcMain, nativeTheme, shell, type WebContents } from 'electron'
-import { trustedLinkPrefix, type EngineSnapshot, type NearbyAnswer } from '../shared/engine-status'
+import {
+  trustedLinkPrefix,
+  type EngineSnapshot,
+  type LayoutAnswer,
+  type NearbyAnswer,
+  type Placement
+} from '../shared/engine-status'
 import { deskColor, isThemeChoice } from '../shared/theme'
 import { EngineClient, EngineError } from './engine-client'
 import { defaultEndpoint } from './endpoint'
@@ -148,6 +154,18 @@ function handlePairing(): void {
   ipcMain.handle('pairing:cancel', () => answer(() => engine.cancelPairing()))
   ipcMain.handle('devices:remove', (_event, id: unknown) => answer(() => engine.removeDevice(String(id))))
   ipcMain.handle('device:this', () => thisDevice())
+  ipcMain.handle('layout:get', async (): Promise<LayoutAnswer> => {
+    try {
+      return await engine.getLayout()
+    } catch (error) {
+      // Engines from before the layout editor do not know the method.
+      if (error instanceof EngineError) return { error: 'This engine has no layout editor. Update EdgeCross on this computer.' }
+      return { error: 'The engine did not answer. Check that it runs.' }
+    }
+  })
+  ipcMain.handle('layout:set', (_event, placements: unknown) =>
+    answer(() => engine.setLayout(Array.isArray(placements) ? (placements as Placement[]) : []))
+  )
   ipcMain.handle('devices:nearby', async (): Promise<NearbyAnswer> => {
     try {
       return await engine.nearbyDevices()

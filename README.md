@@ -105,8 +105,8 @@ npm run build && ENGINE_BIN=<path to edgecross-engine> npm run test:smoke
 
 - Only a Windows PC can control, and only an Ubuntu PC (GNOME on Wayland, logged
   in) can be controlled.
-- The monitor layout is written by hand in a file that is read when EdgeCross
-  starts. See [docs/link.md](docs/link.md#limits-for-now).
+- Monitors are read when the PCs connect: after plugging one in, reconnect. See
+  [docs/layout.md](docs/layout.md#limits-for-now).
 - PCs find each other only on the same network; over Tailscale or another
   subnet, pair by address ([docs/discovery.md](docs/discovery.md)).
 - Ctrl+Alt+Del, the lock screen, UAC prompts and apps running as administrator
