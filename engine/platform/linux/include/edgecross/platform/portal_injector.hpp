@@ -7,6 +7,7 @@
 #include <string>
 #include <vector>
 
+#include "edgecross/core/clipboard.hpp"
 #include "edgecross/core/input.hpp"
 
 namespace edgecross::platform {
@@ -64,12 +65,14 @@ struct ConnectOptions {
     std::function<bool()> cancelled = [] { return false; };
 };
 
-// Injects input on GNOME/Wayland through the XDG RemoteDesktop portal and libei.
+// Injects input on GNOME/Wayland through the XDG RemoteDesktop portal and libei,
+// and shares the clipboard through the same portal session.
 class PortalInjector final : public core::InputSink {
 public:
     // Opens a RemoteDesktop session (GNOME shows its permission prompt unless
-    // the saved restore token is still valid), saves the new restore token,
-    // connects libei and waits for its input devices. Throws InjectionError.
+    // the saved restore token is still valid) with the portal's clipboard,
+    // saves the new restore token, connects libei and waits for its input
+    // devices. Throws InjectionError.
     // Returns nullptr if options.cancelled() ended the wait.
     static std::unique_ptr<PortalInjector> connect(const RestoreTokenFile& tokens,
                                                    const ConnectOptions& options);
@@ -80,9 +83,14 @@ public:
 
     [[nodiscard]] const InjectorReport& report() const noexcept;
 
-    // Handles portal and libei events for `duration`. Throws
+    // Handles portal, clipboard and libei events for `duration`. Throws
     // InjectionError(session_closed) once sharing has stopped.
     void process_events_for(std::chrono::milliseconds duration);
+
+    // The clipboard, for the thread that calls process_events_for(). nullptr if
+    // the portal did not enable it (a portal without the Clipboard interface).
+    // Lives as long as the injector.
+    [[nodiscard]] core::Clipboard* clipboard() noexcept;
 
     // Whether move_to() is exact. Without an absolute pointer from GNOME it
     // moves the pointer from the top-left corner instead.
