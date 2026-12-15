@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.25)
 
 project(EdgeCross
-  VERSION 0.0.1
+  VERSION 0.1.0
   DESCRIPTION "Share one keyboard and mouse across PCs"
   LANGUAGES CXX)
 

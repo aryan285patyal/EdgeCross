@@ -46,3 +46,13 @@
   gap: 8px;
   justify-items: start;
 }
+
+.setup-check {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.setup-check input {
+  accent-color: var(--accent);
+}

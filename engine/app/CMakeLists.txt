@@ -32,3 +32,18 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   target_sources(edgecross_engine PRIVATE injection_failure.cpp)
   target_link_libraries(edgecross_engine PRIVATE edgecross::platform_linux)
 endif()
+
+# What a release installs (docs/release.md): the engine and the libraries from
+# vcpkg that are not linked into it, in one folder, which the installers put
+# next to the app.
+#   cmake --install build/<preset> --prefix <folder>
+set_target_properties(edgecross_engine PROPERTIES INSTALL_RPATH "$ORIGIN")
+install(TARGETS edgecross_engine RUNTIME DESTINATION .)
+find_package(msquic CONFIG REQUIRED)  # its target is only visible where it is found
+install(IMPORTED_RUNTIME_ARTIFACTS msquic LIBRARY DESTINATION . RUNTIME DESTINATION .)
+if(WIN32)
+  install(FILES $<TARGET_RUNTIME_DLLS:edgecross_engine> DESTINATION .)
+  # The Visual C++ runtime, which a fresh Windows may not have.
+  set(CMAKE_INSTALL_SYSTEM_RUNTIME_DESTINATION .)
+  include(InstallRequiredSystemLibraries)
+endif()
