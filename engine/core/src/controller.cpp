@@ -20,9 +20,9 @@ void Controller::run_once(std::chrono::milliseconds wait) {
     link_.close_if_events_were_lost(inbox_.queue_.dropped());
 }
 
-void Controller::stop() {
+void Controller::stop(CloseReason reason) {
     capture_.disallow_remote_mode();
-    link_.close(CloseReason::normal, "");
+    link_.close(reason, "");
 }
 
 void Controller::handle(const ControllerInbox::Event& event) {

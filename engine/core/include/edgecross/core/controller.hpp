@@ -58,8 +58,8 @@ public:
     // that is waiting.
     void run_once(std::chrono::milliseconds wait);
 
-    // Takes control back and closes the connection.
-    void stop();
+    // Takes control back and closes the connection, telling the other device why.
+    void stop(CloseReason reason = CloseReason::normal);
 
     // Locks the pointer to the device it is on, or unlocks it.
     void set_locked(bool locked) { capture_.set_locked(locked); }

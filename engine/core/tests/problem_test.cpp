@@ -13,7 +13,8 @@ namespace {
 constexpr ProblemKind every_kind[] = {
     ProblemKind::connection_lost,       ProblemKind::update_this_device,     ProblemKind::update_other_device,
     ProblemKind::remote_control_denied, ProblemKind::remote_control_stopped, ProblemKind::remote_control_unavailable,
-    ProblemKind::capture_blocked,       ProblemKind::cannot_be_controlled,   ProblemKind::setup,
+    ProblemKind::capture_blocked,       ProblemKind::cannot_be_controlled,   ProblemKind::not_paired,
+    ProblemKind::setup,
 };
 
 bool mentions(const std::string& text, const std::string& word) { return text.find(word) != std::string::npos; }
@@ -84,4 +85,12 @@ TEST(Problem, KindsSurviveTheWire) {
     }
     // A kind from a newer version.
     EXPECT_EQ(from_wire(static_cast<edgecross::v1::ProblemKind>(99)), ProblemKind::cannot_be_controlled);
+}
+
+TEST(Problem, ARefusedPcOpensPairing) {
+    const Problem problem = problem_here(ProblemKind::not_paired, "Ubuntu");
+    EXPECT_EQ(problem.title, "Ubuntu does not accept this PC");
+    EXPECT_EQ(problem.fix.action, FixAction::open_pairing);
+    EXPECT_EQ(to_json(problem)["kind"], "not-paired");
+    EXPECT_EQ(to_json(problem)["fix"]["action"], "open-pairing");
 }

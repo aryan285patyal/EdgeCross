@@ -30,8 +30,8 @@ void print_usage(std::ostream& out) {
            "       edgecross-engine --capture-test [options]  (Windows; see --capture-test --help)\n"
            "       edgecross-engine --version | --help\n"
            "\n"
-           "Runs in the background with a tray icon and shares the keyboard and mouse as\n"
-           "the link file says. docs/background-engine.md explains it.\n"
+           "Runs in the background with a tray icon and shares the keyboard and mouse with\n"
+           "the paired PCs. docs/background-engine.md and docs/pairing.md explain it.\n"
            "\n"
            "  --endpoint <path>  Listen for the settings app on this pipe/socket instead of\n"
            "                     the default\n"
@@ -76,7 +76,7 @@ int main(int argc, char** argv) {
     }
 
     try {
-        if (!options.api_only) options.link_file = edgecross::platform::settings_folder() / "link.json";
+        if (!options.api_only) options.settings_folder = edgecross::platform::settings_folder();
         return app::run_background_engine(options);
     } catch (const edgecross::ipc::AlreadyRunning& error) {
         std::cerr << "edgecross-engine: " << error.what() << std::endl;

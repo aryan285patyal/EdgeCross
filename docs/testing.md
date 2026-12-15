@@ -66,7 +66,7 @@ through libei, which nothing measures yet.
 
 ## Fake input by hand
 
-Add `--fake-input` to a normal [link](link.md) command:
+Add `--fake-input` to a [link file](link.md#without-pairing-link-files) command:
 
 ```sh
 edgecross-engine --link link.json --fake-input

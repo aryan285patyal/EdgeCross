@@ -18,6 +18,7 @@ enum class ProblemKind {
     remote_control_unavailable,  // no portal, no Wayland session, or no input devices
     capture_blocked,             // an app running as administrator is in front on Windows
     cannot_be_controlled,        // the other device reports a problem this version does not know
+    not_paired,                  // the other device refused this one's certificate
     setup,                       // the link file is missing something, or another local problem
 };
 
@@ -26,6 +27,7 @@ enum class FixAction {
     try_again,         // this engine starts sharing again
     ask_other_device,  // the other device starts sharing again (and may show a dialog)
     open_link,         // opens `Fix::link` in the browser
+    open_pairing,      // the settings app shows how to pair
 };
 
 struct Fix {

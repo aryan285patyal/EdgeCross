@@ -54,7 +54,11 @@ void DeviceLink::handle(const LinkEvent& event) {
         if (event.connection != closed_connection_) {
             report_("Not connected: " + (closed->peer_code ? describe_peer_close(*closed->peer_code) : closed->error) +
                     ".");
-            if (const auto kind = problem_of_close(closed->peer_code, was_ready)) handler_.on_link_problem(*kind, "");
+            if (closed->refused) {
+                handler_.on_link_problem(ProblemKind::not_paired, "");
+            } else if (const auto kind = problem_of_close(closed->peer_code, was_ready)) {
+                handler_.on_link_problem(*kind, "");
+            }
         }
         return;
     }

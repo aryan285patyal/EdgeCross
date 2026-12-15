@@ -62,6 +62,11 @@ Problem problem_here(ProblemKind kind, std::string_view other_device) {
                     "Windows does not let EdgeCross see the keyboard and mouse while that app is active, so they "
                     "cannot move to " + other + ". Click another window, or close the app.",
                     {"Learn more", FixAction::open_link, help("an-app-running-as-administrator-is-in-front")}};
+        case ProblemKind::not_paired:
+            return {kind, false, capitalized(other) + " does not accept this PC",
+                    "The pairing was removed on " + other + ", or EdgeCross was set up again there. Remove " + other +
+                        " from the paired devices on this PC, then pair the PCs again.",
+                    {"Pair again", FixAction::open_pairing, {}}};
         case ProblemKind::cannot_be_controlled:
         case ProblemKind::setup: break;
     }
@@ -102,6 +107,7 @@ Problem problem_there(ProblemKind kind, std::string_view other_device) {
         case ProblemKind::connection_lost:
         case ProblemKind::update_this_device:
         case ProblemKind::update_other_device:
+        case ProblemKind::not_paired:
         case ProblemKind::setup: break;
     }
     return problem_here(kind, other_device);  // both devices see these the same way
@@ -117,6 +123,7 @@ std::string_view to_string(FixAction action) {
         case FixAction::try_again: return "try-again";
         case FixAction::ask_other_device: return "ask-other-device";
         case FixAction::open_link: return "open-link";
+        case FixAction::open_pairing: return "open-pairing";
     }
     return "try-again";
 }
@@ -133,6 +140,7 @@ std::string_view to_string(ProblemKind kind) {
         case ProblemKind::remote_control_unavailable: return "remote-control-unavailable";
         case ProblemKind::capture_blocked: return "capture-blocked";
         case ProblemKind::cannot_be_controlled: return "cannot-be-controlled";
+        case ProblemKind::not_paired: return "not-paired";
         case ProblemKind::setup: return "setup";
     }
     return "setup";

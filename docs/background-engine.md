@@ -28,17 +28,18 @@ for tests.)
 
 ## What it shares
 
-The engine reads the link file ([link.md](link.md)) from its usual place:
+The engine shares with the PCs it is paired with ([pairing.md](pairing.md)).
+It keeps its files in the settings folder:
 
-| OS | Link file |
-|----|-----------|
-| Windows | `%APPDATA%\EdgeCross\link.json` |
-| Ubuntu | `~/.config/edgecross/link.json` |
+| OS | Settings folder |
+|----|-----------------|
+| Windows | `%APPDATA%\EdgeCross` |
+| Ubuntu | `~/.config/edgecross` |
 
-If there is none, the tray says *Not set up yet*, and the engine starts sharing
-within two seconds after the file appears. If something is wrong with the file
-or a certificate is missing, it tries again every 10 seconds. Changes to a file
-that is already in use need a restart.
+Until a PC is paired, the tray says *Not set up yet*; sharing starts right after
+pairing. If something is wrong, for example with the optional settings in
+`link.json`, it tries again every 10 seconds. Changes to `link.json` need a
+restart.
 
 ## The tray icon
 

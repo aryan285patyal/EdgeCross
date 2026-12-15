@@ -12,8 +12,9 @@ namespace edgecross::net {
 // The connection to the other device over QUIC (msquic).
 //
 // Both devices present a self-signed certificate, and each accepts only the
-// one certificate in its LinkConfig ("pinning"): the other device must prove
-// it has the matching private key before any data is exchanged.
+// certificates in its LinkConfig ("pinning"): the other device must prove it
+// has the matching private key before any data is exchanged. A pairing link
+// accepts any certificate, so that pairing can check it.
 //
 // Messages use one stream that the connecting side opens; pointer motion uses
 // QUIC datagrams.
@@ -23,9 +24,14 @@ public:
     // and must not call the QuicLink.
     using EventHandler = std::function<void(core::LinkEvent)>;
 
+    enum class Purpose {
+        link,     // the connection that shares input
+        pairing,  // a separate protocol (ALPN) on the same port
+    };
+
     // Loads the certificates, and starts listening if config.role is ListenOn.
     // Throws std::runtime_error with a message for the user.
-    QuicLink(const core::LinkConfig& config, EventHandler on_event);
+    QuicLink(const core::LinkConfig& config, EventHandler on_event, Purpose purpose = Purpose::link);
     // Closes everything; no events come afterwards.
     ~QuicLink() override;
 

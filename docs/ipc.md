@@ -22,16 +22,17 @@ Both sides accept an override for development and tests:
 With `--api-only` the engine shows no tray icon and runs no link, so tests never
 touch the real keyboard and mouse.
 
-### Known limitation: shared Windows machines
+### Shared Windows machines
 
 Windows pipe names are global, and the name contains the user name, which is
 not secret. On a PC with several signed-in users, another user could create
 `\\.\pipe\edgecross-engine-<you>` first. Your engine would then refuse to
-start ("already running"), and your UI would connect to their pipe. Before the
-local API carries anything sensitive (pairing codes, settings), the UI must
-check that the pipe's server process runs as the same user
-(`GetNamedPipeServerProcessId` + token SID). Linux is not affected: the socket
-lives in a directory only you can access.
+start ("already running"), and your UI would connect to their pipe, which
+could show their pairing code. So on Windows the UI uses an engine only after
+it proved that it can read `local-api.key` in your settings folder
+([`engine.prove`](#engineprove)), which other users cannot. Otherwise it shows
+**Engine not running** with the reason. Linux needs no check: the socket lives
+in a directory only you can access.
 
 ## Protocol
 
@@ -43,7 +44,7 @@ JSON object per line, UTF-8. Requests longer than 1 MiB close the connection.
 ```json
 → {"jsonrpc":"2.0","id":1,"method":"engine.status"}
 ← {"jsonrpc":"2.0","id":1,"result":{"version":"0.0.1","state":"running","setUp":true,
-    "link":{"phase":"connected","peer":"Ubuntu"},
+    "link":{"phase":"connected","peer":"Ubuntu"},"pairing":{"state":"idle"},
     "problem":{"kind":"remote-control-denied","device":"other",
                "title":"Ubuntu did not allow remote control","details":"GNOME on Ubuntu asked …",
                "fix":{"label":"Ask Ubuntu again","action":"ask-other-device"}}}}
@@ -54,20 +55,25 @@ connection, shows **Engine not running**.
 
 | Field | Meaning |
 |-------|---------|
-| `setUp` | There is a link file to run |
+| `setUp` | A device is paired |
 | `link.phase` | `disconnected`, `connected`, `controlling` or `controlled` |
 | `link.peer` | What to call the other device; missing while disconnected |
 | `problem` | What keeps the devices from sharing ([problems.md](problems.md)), or `null` |
-| `problem.kind` | `connection-lost`, `update-this-device`, `update-other-device`, `remote-control-denied`, `remote-control-stopped`, `remote-control-unavailable`, `capture-blocked`, `cannot-be-controlled` or `setup`. New kinds may come; show the texts |
+| `problem.kind` | `connection-lost`, `update-this-device`, `update-other-device`, `remote-control-denied`, `remote-control-stopped`, `remote-control-unavailable`, `capture-blocked`, `cannot-be-controlled`, `not-paired` or `setup`. New kinds may come; show the texts |
 | `problem.device` | `this` or `other`: where it happened |
-| `problem.fix.action` | `try-again`, `ask-other-device`, or `open-link` with `problem.fix.link` |
+| `problem.fix.action` | `try-again`, `ask-other-device`, `open-pairing`, or `open-link` with `problem.fix.link` |
+| `pairing.state` | `idle`, `showing` (with `code`, such as `"123 456"`), `connecting`, `paired` (with `device`) or `failed` |
+| `pairing.message` | What went wrong, for the user: why pairing `failed`, or why the code shown changed |
 
-`--api-only` and `--link` engines leave out `setUp`, `link` and `problem`.
+`--api-only` and `--link` engines leave out `setUp`, `link`, `problem` and
+`pairing`, and have none of the methods below except `engine.prove`
+(`-32601`).
 
 ### `problem.fix`
 
-Runs the fix the engine offers for its problem. `open-link` is the UI's job: it
-opens the link, which must point to EdgeCross's own GitHub pages.
+Runs the fix the engine offers for its problem. `open-link` and `open-pairing`
+are the UI's job: it opens the link, which must point to EdgeCross's own GitHub
+pages, or its pairing screen.
 
 ```json
 → {"jsonrpc":"2.0","id":2,"method":"problem.fix","params":{"action":"ask-other-device"}}
@@ -76,6 +82,49 @@ opens the link, which must point to EdgeCross's own GitHub pages.
 
 Any other `action` is refused with `-32602`. `--api-only` and `--link` engines
 have no such method (`-32601`).
+
+### Pairing
+
+See [pairing.md](pairing.md). Each answers `{}` at once; `engine.status`
+reports how pairing goes. Starting one ends the attempt before.
+
+```json
+→ {"jsonrpc":"2.0","id":3,"method":"pairing.showCode"}
+→ {"jsonrpc":"2.0","id":4,"method":"pairing.enterCode","params":{"address":"192.168.1.20","code":"123 456"}}
+→ {"jsonrpc":"2.0","id":5,"method":"pairing.cancel"}
+```
+
+`address` is `host`, `host:port`, `[ipv6]:port` or a bare IPv6 address; the
+port defaults to 24850. `code` has 6 digits; spaces and dashes are ignored.
+Anything else is refused with `-32602` and a sentence for the user, such as
+`The code has 6 digits.`
+
+### `devices.list` and `devices.remove`
+
+```json
+→ {"jsonrpc":"2.0","id":6,"method":"devices.list"}
+← {"jsonrpc":"2.0","id":6,"result":{"devices":[{"id":"3f9a0c1d2e4b5a69","name":"Ubuntu","address":"192.168.1.20:24850"}]}}
+→ {"jsonrpc":"2.0","id":7,"method":"devices.remove","params":{"id":"3f9a0c1d2e4b5a69"}}
+← {"jsonrpc":"2.0","id":7,"result":{}}
+```
+
+The newest paired device comes last. `id` is the start of the SHA-256 of its
+certificate. `address` is there only if this device connects to it. An unknown
+`id` is refused with `-32602`.
+
+### `engine.prove`
+
+Shows that the engine runs as the same user (see
+[Shared Windows machines](#shared-windows-machines)). The UI sends a random
+`nonce` of 32 to 256 characters; the engine answers with the HMAC-SHA-256 of
+`EdgeCross local API|<nonce>`, keyed with the 32 bytes whose hex is in
+`local-api.key` in the settings folder. The engine makes that file when it
+starts, readable only by the user.
+
+```json
+→ {"jsonrpc":"2.0","id":8,"method":"engine.prove","params":{"nonce":"5f2c…"}}
+← {"jsonrpc":"2.0","id":8,"result":{"proof":"a41e…"}}
+```
 
 ### Errors
 

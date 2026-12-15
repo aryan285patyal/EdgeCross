@@ -42,7 +42,8 @@ class BackgroundEngineTest(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         self.folder = Path(folder.name)
         self.environment = {**os.environ, "APPDATA": folder.name, "XDG_CONFIG_HOME": folder.name}
-        self.link_file = self.folder / ("EdgeCross" if ON_WINDOWS else "edgecross") / "link.json"
+        self.settings = self.folder / ("EdgeCross" if ON_WINDOWS else "edgecross")
+        self.link_file = self.settings / "link.json"
         self.endpoint = (rf"\\.\pipe\edgecross-test-{os.getpid()}-{self.folder.name}" if ON_WINDOWS
                          else str(self.folder / "engine.sock"))
         self.output = []
@@ -104,11 +105,28 @@ class BackgroundEngineTest(unittest.TestCase):
         self.assertIn("already", second.stderr)
         self.assertIsNone(engine.poll())
 
-    def test_notices_a_link_file_that_appears_and_one_that_changes_after_a_problem(self):
+    def pair_with_a_device(self, name="Ubuntu", certificate="AQID"):
+        """Writes paired.json before the engine starts, as pairing would."""
+        self.settings.mkdir(parents=True, exist_ok=True)
+        devices = json.loads((self.settings / "paired.json").read_text(encoding="utf-8")) \
+            if (self.settings / "paired.json").exists() else {"devices": []}
+        devices["devices"].append({"name": name, "certificate": certificate, "address": "192.0.2.1:24850"})
+        (self.settings / "paired.json").write_text(json.dumps(devices), encoding="utf-8")
+
+    def test_waits_for_pairing_without_a_problem(self):
+        self.start()
+        status = self.call("engine.status")["result"]
+        self.assertFalse(status["setUp"])
+        self.assertIsNone(status["problem"])
+        self.assertEqual(status["pairing"], {"state": "idle"})
+        self.assertEqual(self.call("devices.list")["result"], {"devices": []})
+
+    def test_says_what_is_wrong_with_the_settings_file_until_it_is_fixed(self):
+        self.pair_with_a_device()
+        self.link_file.write_text('{"certificate": "device.crt"}', encoding="utf-8")
         engine = self.start()
-        self.link_file.parent.mkdir()
-        self.link_file.write_text("{}", encoding="utf-8")
         self.wait_for_output("cannot use")
+        self.assertIn("pairing replaced", "".join(self.output))
         self.assertEqual(self.ask_for_status(), "running")
         self.link_file.write_text("[]", encoding="utf-8")  # another mistake, another message
         self.output.clear()
@@ -116,18 +134,35 @@ class BackgroundEngineTest(unittest.TestCase):
         self.assertIsNone(engine.poll())
 
     def test_tells_the_settings_app_about_a_problem_and_its_fix(self):
+        self.pair_with_a_device()
+        self.link_file.write_text("[]", encoding="utf-8")
         self.start()
-        self.assertIsNone(self.call("engine.status")["result"]["problem"])
-        self.link_file.parent.mkdir()
-        self.link_file.write_text("{}", encoding="utf-8")
         self.wait_for_output("cannot use")
         status = self.call("engine.status")["result"]
+        self.assertTrue(status["setUp"])
         self.assertEqual(status["problem"]["kind"], "setup")
         self.assertIn("Cannot use", status["problem"]["details"])
         self.assertEqual(status["problem"]["fix"]["action"], "try-again")
         self.assertEqual(status["link"], {"phase": "disconnected"})
         self.assertEqual(self.call("problem.fix", {"action": "try-again"})["result"], {})
         self.assertEqual(self.call("problem.fix", {"action": "format-disk"})["error"]["code"], -32602)
+
+    def test_lists_and_removes_paired_devices(self):
+        self.pair_with_a_device("Ubuntu", "AQID")
+        self.pair_with_a_device("Laptop", "BAUG")
+        self.start()
+        devices = self.call("devices.list")["result"]["devices"]
+        self.assertEqual([device["name"] for device in devices], ["Ubuntu", "Laptop"])
+        self.assertEqual(self.call("devices.remove", {"id": devices[0]["id"]})["result"], {})
+        self.assertEqual([device["name"] for device in self.call("devices.list")["result"]["devices"]], ["Laptop"])
+        on_disk = json.loads((self.settings / "paired.json").read_text(encoding="utf-8"))
+        self.assertEqual([device["name"] for device in on_disk["devices"]], ["Laptop"])
+        self.assertEqual(self.call("devices.remove", {"id": devices[0]["id"]})["error"]["code"], -32602)
+
+    def test_rejects_a_code_that_is_not_six_digits(self):
+        self.start()
+        answer = self.call("pairing.enterCode", {"address": "192.0.2.1", "code": "12345"})
+        self.assertEqual(answer["error"]["message"], "The code has 6 digits.")
 
     @unittest.skipIf(ON_WINDOWS, "Windows has no such signal")
     def test_stops_cleanly_at_the_end_of_the_session(self):
@@ -153,6 +188,114 @@ class BackgroundEngineTest(unittest.TestCase):
         desktop_file = (self.folder / "autostart" / "edgecross-engine.desktop").read_text(encoding="utf-8")
         self.assertIn(str(default_engine().resolve()), desktop_file)
         self.assertIn("off", autostart("off"))
+
+
+def ipv6_works():
+    """msquic needs IPv6 sockets; some containers have none."""
+    try:
+        with socket.socket(socket.AF_INET6, socket.SOCK_DGRAM) as probe:
+            probe.bind(("::1", 0))
+        return True
+    except OSError:
+        return False
+
+
+def free_udp_port():
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+        probe.bind(("127.0.0.1", 0))
+        return probe.getsockname()[1]
+
+
+class Engine:
+    """A background engine with its own settings folder, for tests with two."""
+
+    def __init__(self, test, name):
+        folder = tempfile.TemporaryDirectory(prefix=f"edgecross-{name}-")
+        test.addCleanup(folder.cleanup)
+        self.settings = Path(folder.name) / "edgecross"
+        self.settings.mkdir()
+        self.port = free_udp_port()
+        (self.settings / "link.json").write_text(json.dumps({"device_name": name, "listen": self.port}),
+                                                 encoding="utf-8")
+        self.endpoint = str(Path(folder.name) / "engine.sock")
+        self.output = []
+        environment = {**os.environ, "XDG_CONFIG_HOME": folder.name}
+        process = subprocess.Popen([default_engine(), "--endpoint", self.endpoint], env=environment, text=True,
+                                   encoding="utf-8", stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        reader = threading.Thread(target=lambda: self.output.extend(process.stdout))
+
+        def stop():
+            process.kill()
+            process.wait(timeout=10)
+            reader.join(timeout=10)
+            process.stdout.close()
+
+        test.addCleanup(stop)
+        reader.start()
+        deadline = time.monotonic() + 10
+        while not any("listening on" in line for line in list(self.output)):
+            test.assertLess(time.monotonic(), deadline, f"{name} did not start: {self.output}")
+            time.sleep(0.02)
+
+    def call(self, method, params=None):
+        message = {"jsonrpc": "2.0", "id": 1, "method": method, "params": params or {}}
+        with socket.socket(socket.AF_UNIX) as connection:
+            connection.connect(self.endpoint)
+            connection.sendall(json.dumps(message).encode() + b"\n")
+            return json.loads(connection.recv(65536))
+
+    def pairing(self):
+        return self.call("engine.status")["result"]["pairing"]
+
+    def wait_for_pairing(self, test, state, timeout=15):
+        deadline = time.monotonic() + timeout
+        while (pairing := self.pairing())["state"] != state:
+            test.assertLess(time.monotonic(), deadline, f"pairing is {pairing}, not {state}: {self.output}")
+            time.sleep(0.05)
+        return pairing
+
+    def paired_names(self):
+        return [device["name"] for device in self.call("devices.list")["result"]["devices"]]
+
+
+# Linux only: paired Windows engines would start capturing the real input.
+@unittest.skipIf(ON_WINDOWS, "a paired Windows engine captures the real keyboard and mouse")
+@unittest.skipUnless(ipv6_works(), "QUIC needs IPv6 sockets")
+class PairingTest(unittest.TestCase):
+    def test_the_same_code_pairs_two_engines(self):
+        alpha = Engine(self, "Alpha")
+        beta = Engine(self, "Beta")
+        self.assertEqual(alpha.call("pairing.showCode")["result"], {})
+        code = alpha.wait_for_pairing(self, "showing")["code"]
+        self.assertRegex(code, r"^\d{3} \d{3}$")
+        beta.call("pairing.enterCode", {"address": f"127.0.0.1:{alpha.port}", "code": code})
+        self.assertEqual(beta.wait_for_pairing(self, "paired")["device"], "Alpha")
+        self.assertEqual(alpha.wait_for_pairing(self, "paired")["device"], "Beta")
+        self.assertEqual(alpha.paired_names(), ["Beta"])
+        self.assertEqual(beta.paired_names(), ["Alpha"])
+        stored = json.loads((beta.settings / "paired.json").read_text(encoding="utf-8"))
+        self.assertEqual(stored["devices"][0]["address"], f"127.0.0.1:{alpha.port}")
+
+    def test_a_wrong_code_pairs_nobody_and_changes_the_code(self):
+        alpha = Engine(self, "Alpha")
+        beta = Engine(self, "Beta")
+        alpha.call("pairing.showCode")
+        code = alpha.wait_for_pairing(self, "showing")["code"]
+        wrong = f"{(int(code.replace(' ', '')) + 1) % 1000000:06d}"
+        beta.call("pairing.enterCode", {"address": f"127.0.0.1:{alpha.port}", "code": wrong})
+        self.assertIn("does not match", beta.wait_for_pairing(self, "failed")["message"])
+        deadline = time.monotonic() + 10
+        while "was wrong" not in alpha.pairing().get("message", ""):
+            self.assertLess(time.monotonic(), deadline, alpha.pairing())
+            time.sleep(0.05)
+        self.assertNotEqual(alpha.pairing()["code"], code)
+        self.assertEqual(alpha.paired_names(), [])
+        self.assertEqual(beta.paired_names(), [])
+
+    def test_nobody_answers_at_a_wrong_address(self):
+        beta = Engine(self, "Beta")
+        beta.call("pairing.enterCode", {"address": f"127.0.0.1:{free_udp_port()}", "code": "123456"})
+        self.assertIn("does not answer", beta.wait_for_pairing(self, "failed")["message"])
 
 
 if __name__ == "__main__":

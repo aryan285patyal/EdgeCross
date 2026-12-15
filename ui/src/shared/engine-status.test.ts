@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { parseLink, parseProblem } from './engine-status'
+import { parseDevices, parseLink, parsePairing, parseProblem } from './engine-status'
 
 const problem = {
   kind: 'update-this-device',
@@ -40,5 +40,42 @@ describe('parseLink', () => {
   it('ignores an unknown phase', () => {
     expect(parseLink({ phase: 'dancing' })).toBeUndefined()
     expect(parseLink(undefined)).toBeUndefined()
+  })
+})
+
+describe('parsePairing', () => {
+  it('reads what the engine says', () => {
+    expect(parsePairing({ state: 'showing', code: '123 456', message: 'Enter this new code.' })).toEqual({
+      state: 'showing',
+      code: '123 456',
+      message: 'Enter this new code.'
+    })
+    expect(parsePairing({ state: 'paired', device: 'Ubuntu', code: 7 })).toEqual({ state: 'paired', device: 'Ubuntu' })
+  })
+
+  it.each([null, {}, { state: 'dancing' }])('ignores %j', (value) => {
+    expect(parsePairing(value)).toBeUndefined()
+  })
+})
+
+describe('parseDevices', () => {
+  it('reads the list and leaves out what makes no sense', () => {
+    expect(
+      parseDevices({
+        devices: [
+          { id: 'a1', name: 'Ubuntu', address: '10.0.0.2:24850' },
+          { id: 'b2', name: 'Laptop' },
+          { name: 'no id' },
+          'junk'
+        ]
+      })
+    ).toEqual([
+      { id: 'a1', name: 'Ubuntu', address: '10.0.0.2:24850' },
+      { id: 'b2', name: 'Laptop' }
+    ])
+  })
+
+  it('has no devices without a list', () => {
+    expect(parseDevices(null)).toEqual([])
   })
 })

@@ -78,17 +78,26 @@ installer). The cursor then cannot cross to Ubuntu. Click another window, or
 close the app; the problem goes away by itself. A Windows system service will
 fix this later (D9).
 
+### … does not accept this PC
+
+The other PC refused this PC's certificate: the pairing was removed there, or
+EdgeCross was set up again there. **Pair again** opens the pairing screen.
+Remove the other PC on this one first, then pair them again
+([pairing.md](pairing.md)).
+
 ### EdgeCross cannot share the keyboard and mouse
 
-Something on this PC is not set up, for example the link file
-([link.md](link.md)) has a mistake or a certificate is missing. The window
-shows the exact reason. EdgeCross tries again every 10 seconds.
+Something on this PC is not set up, for example `link.json` has a mistake
+([pairing.md](pairing.md#files)), or the Windows PC does not know where the
+paired PC is. The window shows the exact reason. EdgeCross tries again every 10
+seconds.
 
 ## How it works
 
 - **The engine decides** about problems; the settings app only shows them. Each
   problem has a kind, says on which PC it happened, and offers one fix:
-  `try-again`, `ask-other-device` or `open-link` ([ipc.md](ipc.md)).
+  `try-again`, `ask-other-device`, `open-pairing` or `open-link`
+  ([ipc.md](ipc.md)).
 - **Both PCs know.** Version problems and a lost connection are seen by both
   PCs on their own. Problems that only one PC can see travel in a `Problem`
   message (`proto/edgecross/v1/peer.proto`), and *Ask … again* sends a

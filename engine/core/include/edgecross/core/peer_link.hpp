@@ -6,6 +6,7 @@
 #include <optional>
 #include <string>
 #include <variant>
+#include <vector>
 
 #include "edgecross/core/link_session.hpp"
 #include "edgecross/core/monitor.hpp"
@@ -16,7 +17,10 @@ namespace edgecross::core {
 // ---------- What happens to a connection, in order ----------
 
 // The other device proved who it is, and sending works.
-struct LinkOpened {};
+struct LinkOpened {
+    std::vector<std::uint8_t> peer_certificate;  // DER: which paired device it is
+    std::string peer_address;                    // its IP address, if known
+};
 
 struct LinkStreamBytes {
     std::string bytes;
@@ -31,6 +35,7 @@ struct LinkDatagram {
 struct LinkClosed {
     std::optional<std::uint64_t> peer_code;  // set if the other device closed it on purpose
     std::string error;                       // otherwise: what went wrong, for the user
+    bool refused = false;                    // the other device does not accept this one's certificate
 };
 
 struct LinkEvent {

@@ -1,14 +1,19 @@
 // Electron main process: owns the engine connection and the window.
+import { hostname, networkInterfaces } from 'node:os'
 import { join } from 'node:path'
 import { app, BrowserWindow, ipcMain, nativeTheme, shell, type WebContents } from 'electron'
 import { trustedLinkPrefix, type EngineSnapshot } from '../shared/engine-status'
 import { deskColor, isThemeChoice } from '../shared/theme'
-import { EngineClient } from './engine-client'
+import { EngineClient, EngineError } from './engine-client'
 import { defaultEndpoint } from './endpoint'
 import { loadTheme, saveTheme } from './theme-store'
 
 const endpoint = defaultEndpoint()
-const engine = new EngineClient({ endpoint })
+// Pipe names on Windows are visible to every user, so another user's program
+// could take the engine's; only this user's engine can read this file.
+const proofKeyFile =
+  process.platform === 'win32' ? join(process.env['APPDATA'] ?? '', 'EdgeCross', 'local-api.key') : undefined
+const engine = new EngineClient({ endpoint, proofKeyFile })
 
 function snapshot(): EngineSnapshot {
   return { endpoint, status: engine.status }
@@ -95,15 +100,54 @@ function showWindowFor(argv: readonly string[]): void {
   else showMainWindow()
 }
 
-/** "Fix it" in the problem window: links open here, the rest runs in the engine. */
+/** Opens the settings window on one of its screens. */
+function showScreen(screen: string): void {
+  const existing = mainWindow && !mainWindow.isDestroyed()
+  showMainWindow()
+  const window = mainWindow as BrowserWindow
+  if (existing) window.webContents.send('screen:show', screen)
+  else window.webContents.once('did-finish-load', () => window.webContents.send('screen:show', screen))
+}
+
+/** "Fix it" in the problem window: links and pairing open here, the rest runs in the engine. */
 async function fixProblem(): Promise<void> {
   const status = engine.status
   const problem = status.state === 'connected' ? status.problem : null
   if (!problem) throw new Error('there is no problem to fix')
+  if (problem.fix.action === 'open-pairing') return showScreen('pairing')
   if (problem.fix.action !== 'open-link') return engine.fixProblem(problem.fix.action)
   const link = problem.fix.link ?? ''
   if (!link.startsWith(trustedLinkPrefix)) throw new Error('EdgeCross only opens links to its own pages')
   await shell.openExternal(link)
+}
+
+/** What the other device can use to reach this one: the host name and the IPv4 addresses. */
+function thisDevice(): { name: string; addresses: string[] } {
+  const addresses = Object.values(networkInterfaces())
+    .flat()
+    .filter((entry) => entry && entry.family === 'IPv4' && !entry.internal)
+    .map((entry) => entry!.address)
+  return { name: hostname(), addresses }
+}
+
+/** Pairing requests from the page. A refusal comes back as `{ error }` with the engine's sentence. */
+function handlePairing(): void {
+  const answer = async (work: () => Promise<void>): Promise<{ error?: string }> => {
+    try {
+      await work()
+      return {}
+    } catch (error) {
+      if (error instanceof EngineError) return { error: error.message }
+      return { error: 'The engine did not answer. Check that it runs, then try again.' }
+    }
+  }
+  ipcMain.handle('pairing:show-code', () => answer(() => engine.showPairingCode()))
+  ipcMain.handle('pairing:enter-code', (_event, address: unknown, code: unknown) =>
+    answer(() => engine.enterPairingCode(String(address), String(code)))
+  )
+  ipcMain.handle('pairing:cancel', () => answer(() => engine.cancelPairing()))
+  ipcMain.handle('devices:remove', (_event, id: unknown) => answer(() => engine.removeDevice(String(id))))
+  ipcMain.handle('device:this', () => thisDevice())
 }
 
 function handleWindowControls(): void {
@@ -133,6 +177,7 @@ function handleTheme(): void {
 function start(): void {
   handleTheme()
   handleWindowControls()
+  handlePairing()
   ipcMain.handle('engine:get-snapshot', () => snapshot())
   ipcMain.handle('problem:fix', () => fixProblem())
   ipcMain.on('window:open-main', () => showMainWindow())

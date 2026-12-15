@@ -1,11 +1,13 @@
 #pragma once
 
+#include <cstdint>
 #include <functional>
 #include <map>
 #include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include <nlohmann/json.hpp>
 
@@ -56,11 +58,17 @@ private:
 struct EngineInfo {
     std::string version;
     // More fields for "engine.status", such as the link and its problem. May be empty.
-    std::function<nlohmann::json()> details;
+    std::function<nlohmann::json()> details = {};
     // Runs "problem.fix" with the action the problem offers. May be empty:
     // then the method does not exist.
-    std::function<void(FixAction)> fix;
+    std::function<void(FixAction)> fix = {};
 };
+
+// Registers "engine.prove": the answer to {"nonce": "<hex>"} is
+// {"proof": hex(HMAC-SHA-256(secret, "EdgeCross local API|" + nonce))}. Only
+// the user can read the secret, so a program of another user that took the
+// engine's pipe name cannot answer (docs/ipc.md).
+void register_proof_method(JsonRpcDispatcher& dispatcher, std::vector<std::uint8_t> secret);
 
 // Registers the engine's built-in methods ("engine.status", "problem.fix";
 // docs/ipc.md).

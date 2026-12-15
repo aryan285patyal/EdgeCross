@@ -19,6 +19,8 @@ std::string describe_peer_close(std::uint64_t code) {
         case CloseReason::injection_unavailable: return "the other device cannot take input right now";
         case CloseReason::busy: return "the other device is already connected";
         case CloseReason::overloaded: return "the other device could not keep up with the input";
+        case CloseReason::wrong_code: return "the code entered does not match the code shown";
+        case CloseReason::unpaired: return "the other device removed the pairing with this device";
     }
     return "the other device closed the connection (code " + std::to_string(code) + ")";
 }

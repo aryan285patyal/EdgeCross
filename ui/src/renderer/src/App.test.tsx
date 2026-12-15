@@ -14,6 +14,7 @@ const notRunning: EngineSnapshot = { endpoint, status: { state: 'not-running', r
 function fakeApi(snapshot: EngineSnapshot, theme: ThemeChoice) {
   let onSnapshot = (_: EngineSnapshot): void => {}
   let onMaximized = (_: boolean): void => {}
+  let onShowScreen = (_: string): void => {}
   return {
     api: {
       getEngineSnapshot: vi.fn(async () => snapshot),
@@ -29,13 +30,23 @@ function fakeApi(snapshot: EngineSnapshot, theme: ThemeChoice) {
       isWindowMaximized: vi.fn(async () => false),
       fixProblem: vi.fn(async () => {}),
       openMainWindow: vi.fn(),
+      showPairingCode: vi.fn(async () => ({})),
+      enterPairingCode: vi.fn(async (_address: string, _code: string) => ({})),
+      cancelPairing: vi.fn(async () => ({})),
+      removeDevice: vi.fn(async (_id: string) => ({})),
+      getThisDevice: vi.fn(async () => ({ name: 'desk', addresses: ['192.168.1.20'] })),
+      onShowScreen: vi.fn((listener: typeof onShowScreen) => {
+        onShowScreen = listener
+        return () => {}
+      }),
       onWindowMaximized: vi.fn((listener: typeof onMaximized) => {
         onMaximized = listener
         return () => {}
       })
     },
     engineBecomes: (next: EngineSnapshot) => act(() => onSnapshot(next)),
-    maximizedBecomes: (next: boolean) => act(() => onMaximized(next))
+    maximizedBecomes: (next: boolean) => act(() => onMaximized(next)),
+    appShows: (screenName: string) => act(() => onShowScreen(screenName))
   }
 }
 
@@ -59,7 +70,15 @@ describe('navigation', () => {
     expect(navigation().getByRole('button', { current: 'page' }).textContent).toBe('Devices')
   })
 
-  it.each(['Layout', 'Settings', 'Devices'])('goes to %s', async (name) => {
+  it('opens the screen the app asks for, such as pairing after "Pair again"', async () => {
+    await open()
+    fake.appShows('pairing')
+    expect(heading()).toBe('Pairing')
+    fake.appShows('nonsense')
+    expect(heading()).toBe('Pairing')
+  })
+
+  it.each(['Pairing', 'Layout', 'Settings', 'Devices'])('goes to %s', async (name) => {
     await open()
     await userEvent.click(navigation().getByRole('button', { name }))
     expect(heading()).toBe(name)

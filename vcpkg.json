@@ -11,6 +11,10 @@
       "name": "msquic",
       "features": ["0-rtt"]
     },
+    {
+      "$comment": "Each device makes its own certificate, and pairing hashes with SHA-256. msquic's OpenSSL is built into it and not usable from outside.",
+      "name": "openssl"
+    },
     "gtest"
   ]
 }

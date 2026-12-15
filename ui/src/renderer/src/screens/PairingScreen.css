@@ -1,0 +1,35 @@
+.pairing-code {
+  margin: 4px 0;
+  font-family: var(--font-mono);
+  font-size: 2.75rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  color: var(--ink);
+}
+
+.pairing-form {
+  display: grid;
+  gap: 12px;
+  justify-items: start;
+}
+
+.pairing-form .text-field {
+  justify-self: stretch;
+  max-width: 360px;
+}
+
+.pairing-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.pairing-note {
+  color: var(--bad);
+}
+
+.pairing-addresses {
+  margin: 0;
+  padding-left: 20px;
+  font-family: var(--font-mono);
+}
