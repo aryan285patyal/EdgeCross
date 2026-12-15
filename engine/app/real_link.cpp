@@ -176,6 +176,7 @@ void run_link(const core::LinkConfig& config, const LinkHost& host) {
                                 host.state_changed);
     controlled.set_layout_events(host.layout_events);
     controlled.set_notice_report(host.notice);
+    if (injector) controlled.set_clipboard(injector->clipboard());
     controlled.set_clipboard_sharing(config.share_clipboard);
     host.state_changed({});
     host.report("Waiting for the other PC on UDP port " + std::to_string(listen->port) + ".");

@@ -106,13 +106,15 @@ Options parse_options(std::span<char* const> args) {
 
 using platform::InjectionError;
 
-void print_report(const platform::InjectorReport& report) {
+void print_report(platform::PortalInjector& injector) {
+    const platform::InjectorReport& report = injector.report();
     std::cout << "Connected.\n"
               << "  Saved token offered:  " << (report.used_saved_token ? "yes" : "no") << '\n'
               << "  New token saved:      " << (report.token_saved ? "yes" : "no") << '\n'
               << "  Portal granted:       keyboard " << (report.granted_keyboard ? "yes" : "no")
               << ", pointer " << (report.granted_pointer ? "yes" : "no") << '\n'
               << "  Absolute pointer:     " << (report.absolute_pointer ? "yes" : "no") << '\n'
+              << "  Clipboard:            " << (injector.clipboard() != nullptr ? "yes" : "no") << '\n'
               << "  libei devices:\n";
     for (const auto& device : report.devices) {
         std::cout << "    - \"" << device.name << "\":";
@@ -156,7 +158,7 @@ int run(const Options& options) {
         connect_options.share_monitors = options.share_monitors;
         auto injector = platform::PortalInjector::connect(tokens, connect_options);
         const auto& report = injector->report();
-        print_report(report);
+        print_report(*injector);
 
         core::InjectTestPlan plan;
         if (options.text) plan.text = *options.text;
