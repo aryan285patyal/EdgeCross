@@ -149,6 +149,28 @@ message Key {
   bool pressed = 2;
 }
 
+// ---------- Bulk data: every message on a bulk stream is one BulkMessage ----------
+
+// Large data that must not hold up the keys: each device sends it on its own
+// unidirectional stream, which it opens when it first needs one. The frames
+// are as on the reliable stream, but may be larger (LinkSession).
+message BulkMessage {
+  oneof message {
+    Clipboard clipboard = 1;
+  }
+}
+
+// The clipboard of the device the cursor left, for the device it entered
+// (issue #37). Sent only if it changed since the devices last exchanged it.
+message Clipboard {
+  repeated ClipboardItem items = 1;
+}
+
+message ClipboardItem {
+  string mime_type = 1;  // "text/plain;charset=utf-8" or "image/png"
+  bytes data = 2;
+}
+
 // ---------- Unreliable datagrams: every datagram is one DatagramMessage ----------
 
 message DatagramMessage {
