@@ -104,7 +104,7 @@ void register_engine_methods(JsonRpcDispatcher& dispatcher, EngineInfo info) {
         dispatcher.register_method("problem.fix", [fix = info.fix](const json& params) {
             const json* action = params.is_object() && params.contains("action") ? &params["action"] : nullptr;
             for (const FixAction known : {FixAction::try_again, FixAction::ask_other_device}) {
-                if (action != nullptr && *action == to_string(known)) {
+                if (action != nullptr && action->is_string() && action->get<std::string>() == to_string(known)) {
                     fix(known);
                     return json::object();
                 }
