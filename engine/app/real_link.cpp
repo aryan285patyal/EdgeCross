@@ -7,6 +7,7 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <system_error>
 #include <thread>
 #include <utility>
 
@@ -16,6 +17,7 @@
 #include "edgecross/platform/elevation.hpp"
 #include "edgecross/platform/monitors.hpp"
 #include "edgecross/platform/windows_capture.hpp"
+#include "edgecross/platform/windows_clipboard.hpp"
 #endif
 #ifdef __linux__
 #include "edgecross/core/controlled.hpp"
@@ -57,7 +59,15 @@ void run_link(const core::LinkConfig& config, const LinkHost& host) {
     };
     // Windows cannot be controlled yet, so nobody will place its pointer.
     const auto monitors = [] { return core::DeviceMonitors{platform::read_monitors(), false}; };
-    run_controller(config, *peer, {start_capture, monitors, &platform::elevated_app_in_front}, host);
+    ControllerPlatform platform{start_capture, monitors, &platform::elevated_app_in_front};
+    std::unique_ptr<platform::WindowsClipboard> clipboard;
+    try {
+        clipboard = std::make_unique<platform::WindowsClipboard>();
+        platform.clipboard = clipboard.get();
+    } catch (const std::system_error& error) {
+        host.report(std::string("The clipboard cannot be shared: ") + error.what() + ".");
+    }
+    run_controller(config, *peer, platform, host);
 }
 
 #elif defined(__linux__)
