@@ -17,6 +17,8 @@ add_library(edgecross_core
   src/link_session.cpp
   src/input_link.cpp
   src/peer_link.cpp
+  src/clipboard.cpp
+  src/clipboard_sync.cpp
   src/controller.cpp
   src/controlled.cpp
   src/tray.cpp

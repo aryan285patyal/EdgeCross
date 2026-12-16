@@ -210,6 +210,11 @@ LinkConfig parse_link_settings(std::string_view text, const std::string& default
     if (config.contains("layout")) parse_layout(object_field(config, "layout"), result);
     if (config.contains("hotkeys")) parse_hotkeys(object_field(config, "hotkeys"), result);
     parse_switching(config, result);
+    if (config.contains("share_clipboard")) {
+        const json& share = config.at("share_clipboard");
+        if (!share.is_boolean()) throw std::invalid_argument("\"share_clipboard\" must be true or false");
+        result.share_clipboard = share.get<bool>();
+    }
     return result;
 }
 

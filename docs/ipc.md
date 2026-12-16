@@ -158,16 +158,18 @@ answers them.
 
 ```json
 → {"jsonrpc":"2.0","id":11,"method":"settings.get"}
-← {"jsonrpc":"2.0","id":11,"result":{"controls":true,"deadCorner":20,"lockKey":"Scroll Lock","lockKeys":["Scroll Lock","Pause","none"],"devices":[{"name":"Windows","here":true,"hotkey":null,"speed":null},{"name":"Ubuntu","here":false,"hotkey":"Ctrl+Alt+2","speed":1}],"autostart":true,"limits":{"deadCorner":200,"minSpeed":0.25,"maxSpeed":4},"problem":null}}
+← {"jsonrpc":"2.0","id":11,"result":{"controls":true,"deadCorner":20,"lockKey":"Scroll Lock","lockKeys":["Scroll Lock","Pause","none"],"devices":[{"name":"Windows","here":true,"hotkey":null,"speed":null},{"name":"Ubuntu","here":false,"hotkey":"Ctrl+Alt+2","speed":1}],"autostart":true,"shareClipboard":true,"limits":{"deadCorner":200,"minSpeed":0.25,"maxSpeed":4},"problem":null}}
 → {"jsonrpc":"2.0","id":12,"method":"settings.set","params":{"deadCorner":10,"hotkeys":{"Ubuntu":null},"speeds":{"Ubuntu":1.5}}}
 ← {"jsonrpc":"2.0","id":12,"result":{}}
 ```
 
 - `controls` is true on the PC with the keyboard and mouse, where the switching
-  options apply. `autostart` is null if it cannot be read.
+  options apply. `autostart` is null if it cannot be read. `shareClipboard`
+  says whether this PC shares its clipboard ([clipboard.md](clipboard.md)).
 - `problem` says why `link.json` cannot be used; the rest are then the defaults.
 - Every `settings.set` parameter is optional: `deadCorner`, `lockKey`,
-  `hotkeys` (null erases one), `speeds` (1 erases one) and `autostart`. The
+  `hotkeys` (null erases one), `speeds` (1 erases one), `shareClipboard` and
+  `autostart`. The
   changes are written to `link.json` and applied at once. A wrong value is
   refused with `-32602` and a sentence for the user, and nothing is saved.
 

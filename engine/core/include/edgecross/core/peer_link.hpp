@@ -9,6 +9,7 @@
 #include <variant>
 #include <vector>
 
+#include "edgecross/core/clipboard.hpp"
 #include "edgecross/core/link_session.hpp"
 #include "edgecross/core/monitor.hpp"
 #include "edgecross/core/problem.hpp"
@@ -32,6 +33,11 @@ struct LinkDatagram {
     std::string bytes;
 };
 
+// From the other device's bulk stream (LinkTransport::send_bulk).
+struct LinkBulkBytes {
+    std::string bytes;
+};
+
 // The connection ended, or connecting failed (then LinkOpened never came).
 // Comes exactly once per connection, also after PeerLink::close().
 struct LinkClosed {
@@ -42,7 +48,7 @@ struct LinkClosed {
 
 struct LinkEvent {
     std::uint64_t connection = 0;  // a new number for every connection
-    std::variant<LinkOpened, LinkStreamBytes, LinkDatagram, LinkClosed> what;
+    std::variant<LinkOpened, LinkStreamBytes, LinkDatagram, LinkClosed, LinkBulkBytes> what;
 };
 
 // The connection to the other device. At most one is open at a time.
@@ -123,6 +129,8 @@ public:
     void send_problem(ProblemKind kind, bool solved);
     void send_try_again();
     void send_layout(const SharedLayout& layout);
+    // Returns false if it could not be sent, for example to an older version.
+    bool send_clipboard(const ClipboardContent& content);
 
     // Sends a Ping once a second while connected. Call it often.
     void ping_if_due(std::chrono::steady_clock::time_point now);

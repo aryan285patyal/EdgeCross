@@ -32,6 +32,7 @@ time.sleep(1)
 has_console = ctypes.windll.kernel32.AttachConsole(engine.pid)
 running = engine.poll() is None
 engine.kill()
+engine.wait(timeout=10)  # until Windows lets go of its log file
 sys.exit(1 if has_console else 0 if running else 2)
 """
 
@@ -204,12 +205,16 @@ class BackgroundEngineTest(unittest.TestCase):
 
     def test_logs_to_a_file_and_exports_diagnostics_without_names(self):
         self.settings.mkdir(parents=True, exist_ok=True)
-        self.link_file.write_text(json.dumps({"device_name": "Desk", "hotkeys": {"Ubuntu": "Ctrl+Alt+2"}}),
+        self.link_file.write_text(json.dumps({"device_name": "Zephyrine", "hotkeys": {"Ubuntu": "Ctrl+Alt+2"}}),
                                   encoding="utf-8")
         self.pair_with_a_device("Ubuntu", "AQID")
         self.start()
         log = self.settings / "logs" / "engine.log"
-        self.assertIn("listening on", log.read_text(encoding="utf-8"))
+        # The engine answers before it has necessarily written the log.
+        deadline = time.monotonic() + 5
+        while not (log.exists() and "listening on" in log.read_text(encoding="utf-8")):
+            self.assertLess(time.monotonic(), deadline, "the engine wrote no log")
+            time.sleep(0.05)
 
         bundle = self.call("diagnostics.export")["result"]
         self.assertRegex(bundle["engine"]["version"], r"^\d+\.\d+\.\d+$")
@@ -218,7 +223,8 @@ class BackgroundEngineTest(unittest.TestCase):
         self.assertNotIn("paired.json", bundle["files"])
         self.assertIn("listening on", bundle["logs"]["engine.log"])
         text = json.dumps(bundle)
-        for secret in ("Desk", "AQID", "local-api"):
+        # A name that no message contains, unlike "Desk" in "RemoteDesktop".
+        for secret in ("Zephyrine", "AQID", "local-api"):
             self.assertNotIn(secret, text)
 
     def test_rejects_a_code_that_is_not_six_digits(self):

@@ -56,6 +56,7 @@ json view_json(const SettingsView& view) {
             {"lockKeys", std::move(lock_keys)},
             {"devices", std::move(devices)},
             {"autostart", view.autostart ? json(*view.autostart) : json(nullptr)},
+            {"shareClipboard", config.share_clipboard},
             {"limits", {{"deadCorner", max_dead_corner}, {"minSpeed", min_speed}, {"maxSpeed", max_speed}}},
             {"problem", std::move(problem)}};
 }
@@ -72,6 +73,10 @@ json apply_settings(const json& file, const json& params, const std::string& thi
     json changed = file.is_object() ? file : json::object();
     if (const auto corner = params.find("deadCorner"); corner != params.end()) {
         changed["dead_corner"] = number(*corner, "deadCorner");
+    }
+    if (const auto share = params.find("shareClipboard"); share != params.end()) {
+        if (!share->is_boolean()) refuse("\"shareClipboard\" must be true or false");
+        changed["share_clipboard"] = *share;
     }
     if (const auto key = params.find("lockKey"); key != params.end()) {
         if (!key->is_string()) refuse("\"lockKey\" must be a text");

@@ -6,6 +6,7 @@
 #include <optional>
 #include <string>
 
+#include "edgecross/core/clipboard.hpp"
 #include "edgecross/core/link_config.hpp"
 #include "edgecross/core/monitor_watch.hpp"
 #include "edgecross/core/peer_link.hpp"
@@ -65,6 +66,8 @@ struct ControllerPlatform {
     // Whether the capture cannot see input that should go to the other device
     // right now. May be empty.
     std::function<bool()> capture_blocked = {};
+    // This device's clipboard, shared with the other one; null if there is none.
+    core::Clipboard* clipboard = nullptr;
 };
 
 // Shares this PC's keyboard and mouse with the other one until a stop is

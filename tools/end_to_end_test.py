@@ -123,6 +123,23 @@ class EndToEndTest(unittest.TestCase):
             self.assertEqual(still_held(self.local_events(), extra_releases=True), set())
             self.assertGreater(len(without_motion(ubuntu.events())), 100)
 
+    def test_the_clipboard_moves_with_the_pointer(self):
+        windows, ubuntu = self.pair.windows, self.pair.ubuntu
+        windows.send("copy from Windows")
+        self.pair.cross_to_ubuntu()
+        ubuntu.wait_for("clipboard from Windows")
+        ubuntu.send("copy from Ubuntu")
+        self.pair.cross_to_windows()
+        windows.wait_for("clipboard from Ubuntu")
+
+    def test_a_large_clipboard_does_not_hold_up_the_keys(self):
+        windows, ubuntu = self.pair.windows, self.pair.ubuntu
+        windows.send("copy_large 10000000")
+        self.pair.cross_to_ubuntu()
+        windows.send(f"key {KEY_A} down", f"key {KEY_A} up")
+        ubuntu.wait_for(f"key {KEY_A} up")
+        ubuntu.wait_for("clipboard 10000000 bytes", timeout=30)
+
     def test_a_crash_of_the_controlling_engine_releases_keys(self):
         self.pair.cross_to_ubuntu()
         self.pair.windows.send(f"key {KEY_A} down", "button left down")

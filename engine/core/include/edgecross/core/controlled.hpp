@@ -7,6 +7,7 @@
 #include <utility>
 
 #include "edgecross/core/bounded_queue.hpp"
+#include "edgecross/core/clipboard_sync.hpp"
 #include "edgecross/core/input_link.hpp"
 #include "edgecross/core/monitor_watch.hpp"
 #include "edgecross/core/peer_link.hpp"
@@ -59,6 +60,11 @@ public:
     void set_notice_report(NoticeReport report) { notice_report_ = std::move(report); }
     // How often to read this device's monitors while connected; for tests.
     void check_monitors_every(std::chrono::milliseconds interval) { monitor_check_ = MonitorCheck(interval); }
+    // Shares the clipboard with the other device (issue #37); null shares
+    // nothing. `clipboard` must outlive this.
+    void set_clipboard(Clipboard* clipboard) { clipboard_.set_clipboard(clipboard); }
+    // Turns clipboard sharing on or off (docs/settings.md).
+    void set_clipboard_sharing(bool on) { clipboard_.set_enabled(on); }
 
 private:
     void check_monitors();
@@ -67,6 +73,7 @@ private:
     void on_ready(const DeviceInfo& peer) override;
     void on_message(const v1::StreamMessage& message) override;
     void on_message(const v1::DatagramMessage& message) override;
+    void on_message(const v1::BulkMessage& message) override;
     void on_disconnected() override;
     void on_link_problem(ProblemKind kind, const std::string& peer) override;
     void on_peer_problem(const v1::Problem& problem);
@@ -88,6 +95,7 @@ private:
     std::optional<DeviceMonitors> peer_monitors_;  // while connected
     MonitorCheck monitor_check_;
     NoticeReport notice_report_ = [](const Notice&) {};
+    ClipboardSync clipboard_{[this](const Notice& notice) { notice_report_(notice); }};
 };
 
 }  // namespace edgecross::core

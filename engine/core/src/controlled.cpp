@@ -13,6 +13,7 @@ Controlled::Controlled(DeviceInfo self, ControlledInbox& inbox, PeerLink& link, 
 
 void Controlled::run_once(std::chrono::milliseconds wait) {
     for (auto event = inbox_.wait_pop(wait); event; event = inbox_.pop()) link_.handle(*event);
+    clipboard_.poll(link_);
     link_.close_if_events_were_lost(inbox_.dropped());
     const auto now = std::chrono::steady_clock::now();
     link_.ping_if_due(now);
@@ -87,8 +88,13 @@ void Controlled::request_lock(bool locked) {
     if (link_.ready()) link_.send_lock(locked);  // the answer changes state_
 }
 
+void Controlled::on_message(const v1::BulkMessage& message) {
+    if (message.has_clipboard()) clipboard_.receive(message.clipboard());
+}
+
 void Controlled::on_ready(const DeviceInfo& peer) {
     peer_name_ = display_name(peer);
+    clipboard_.on_connected();
     link_.report_connected(peer);
     std::optional<Problem> problem;
     if (failed_) {
@@ -138,6 +144,7 @@ void Controlled::on_message(const v1::StreamMessage& message) {
         state_.phase = LinkState::Phase::controlled;
     } else if (message.has_leave()) {
         state_.phase = LinkState::Phase::connected;
+        clipboard_.send_if_changed(link_);
     } else if (message.has_lock()) {
         state_.locked = message.lock().locked();
     } else {

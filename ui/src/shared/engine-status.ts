@@ -264,6 +264,8 @@ export interface SettingsInfo {
   devices: SettingsDevice[]
   /** Null if it cannot be read. */
   autostart: boolean | null
+  /** Whether copying on one computer and pasting on the other works (issue #37). */
+  shareClipboard: boolean
   limits: { deadCorner: number; minSpeed: number; maxSpeed: number }
   /** Why link.json cannot be used; then the rest are the defaults. */
   problem: string | null
@@ -278,6 +280,7 @@ export interface SettingsChanges {
   hotkeys?: Record<string, string | null>
   speeds?: Record<string, number>
   autostart?: boolean
+  shareClipboard?: boolean
 }
 
 /** The result of settings.get, or null if it makes no sense. */
@@ -304,6 +307,7 @@ export function parseSettings(value: unknown): SettingsInfo | null {
     lockKeys: value.lockKeys.filter((key: unknown): key is string => typeof key === 'string'),
     devices,
     autostart: typeof value.autostart === 'boolean' ? value.autostart : null,
+    shareClipboard: value.shareClipboard !== false,
     limits: { deadCorner, minSpeed, maxSpeed },
     problem: typeof value.problem === 'string' ? value.problem : null
   }

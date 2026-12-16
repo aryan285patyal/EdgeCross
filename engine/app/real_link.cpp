@@ -7,14 +7,17 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <system_error>
 #include <thread>
 #include <utility>
 
+#include "edgecross/core/log.hpp"
 #include "edgecross/version.hpp"
 
 #ifdef _WIN32
 #include "edgecross/platform/monitors.hpp"
 #include "edgecross/platform/windows_capture.hpp"
+#include "edgecross/platform/windows_clipboard.hpp"
 #endif
 #ifdef __linux__
 #include "edgecross/core/controlled.hpp"
@@ -61,7 +64,16 @@ void run_link(const core::LinkConfig& config, const LinkHost& host) {
     const auto capture_blocked = [&] { return capture != nullptr && capture->input_blocked(); };
     // Windows cannot be controlled yet, so nobody will place its pointer.
     const auto monitors = [] { return core::DeviceMonitors{platform::read_monitors(), false}; };
-    run_controller(config, *peer, {start_capture, monitors, capture_blocked}, host);
+    ControllerPlatform parts{start_capture, monitors, capture_blocked};
+    std::unique_ptr<platform::WindowsClipboard> clipboard;
+    try {
+        clipboard = std::make_unique<platform::WindowsClipboard>();
+        parts.clipboard = clipboard.get();
+    } catch (const std::system_error& error) {
+        core::log_info(std::string("cannot open the clipboard: ") + error.what());
+        host.report("The clipboard cannot be shared on this PC.");
+    }
+    run_controller(config, *peer, parts, host);
 }
 
 #elif defined(__linux__)
@@ -166,6 +178,8 @@ void run_link(const core::LinkConfig& config, const LinkHost& host) {
                                 host.state_changed);
     controlled.set_layout_events(host.layout_events);
     controlled.set_notice_report(host.notice);
+    if (injector) controlled.set_clipboard(injector->clipboard());
+    controlled.set_clipboard_sharing(config.share_clipboard);
     host.state_changed({});
     host.report("Waiting for the other PC on UDP port " + std::to_string(listen->port) + ".");
     if (!failure) {
@@ -173,6 +187,9 @@ void run_link(const core::LinkConfig& config, const LinkHost& host) {
             while (!host.stop_requested()) {
                 if (const auto locked = host.take_lock_request()) controlled.request_lock(*locked);
                 if (const auto layout = host.take_layout()) controlled.share_layout(*layout);
+                if (const auto settings = host.take_settings()) {
+                    controlled.set_clipboard_sharing(settings->share_clipboard);
+                }
                 controlled.run_once(10ms);  // returns as soon as something arrived
                 injector->process_events_for(0ms);
                 host.round_trip(controlled.round_trip());

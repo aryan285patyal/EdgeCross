@@ -45,6 +45,7 @@ function fakeApi(snapshot: EngineSnapshot, theme: ThemeChoice, setupDone = true)
         lockKeys: ['Scroll Lock', 'Pause', 'none'],
         devices: [],
         autostart: true,
+        shareClipboard: true,
         limits: { deadCorner: 200, minSpeed: 0.25, maxSpeed: 4 },
         problem: null
       })),

@@ -7,7 +7,7 @@ and the link stays up.
 ## Switching
 
 These options live on the PC with the keyboard and mouse (Windows). On Ubuntu
-the screen says so and shows only the start option.
+the screen says so and shows only the clipboard and start options.
 
 | Option | What it does | `link.json` key |
 | --- | --- | --- |
@@ -18,6 +18,13 @@ the screen says so and shows only the start option.
 
 A hotkey the engine refuses, such as one that is taken, shows the reason under
 its field and is not saved. Sliders save once they rest.
+
+## Clipboard
+
+"Share the clipboard with the other computer" turns the shared clipboard on
+(the default) or off on this PC ([clipboard.md](clipboard.md)). With it off,
+this PC sends nothing and ignores what the other one sends. `link.json` key:
+`share_clipboard`.
 
 ## Start
 
@@ -35,7 +42,8 @@ rest as it is:
   "dead_corner": 10,
   "lock_key": "Pause",
   "hotkeys": { "Windows": "Ctrl+Alt+1", "Ubuntu": "Ctrl+Alt+2" },
-  "speed": { "Ubuntu": 1.5 }
+  "speed": { "Ubuntu": 1.5 },
+  "share_clipboard": false
 }
 ```
 
@@ -56,3 +64,5 @@ it was.
 - [ ] A new hotkey works at once; a taken one shows why next to the field.
 - [ ] At 2× the pointer crosses Ubuntu's screen in half the hand movement.
 - [ ] The start option survives signing out and in.
+- [ ] Turning the clipboard off on either PC stops copies in both directions
+      at once.

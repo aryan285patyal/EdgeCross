@@ -45,6 +45,7 @@ TEST_F(SettingsApiTest, ShowsTheSettingsWithTheirDefaults) {
     EXPECT_EQ(result["lockKey"], "Scroll Lock");
     EXPECT_EQ(result["lockKeys"], (json{"Scroll Lock", "Pause", "none"}));
     EXPECT_EQ(result["autostart"], true);
+    EXPECT_EQ(result["shareClipboard"], true);
     EXPECT_EQ(result["devices"],
               (json{{{"name", "Windows"}, {"here", true}, {"hotkey", nullptr}, {"speed", nullptr}},
                     {{"name", "Ubuntu"}, {"here", false}, {"hotkey", "Ctrl+Alt+2"}, {"speed", 1.0}}}));
@@ -97,4 +98,11 @@ TEST_F(SettingsApiTest, SaysWhenTheFileCannotBeUsedAndShowsTheDefaults) {
               "link.json cannot be used: \"lock_key\" must be \"Scroll Lock\", \"Pause\" or \"none\".");
     // Fixing it through the Settings screen works.
     EXPECT_EQ(call("settings.set", {{"lockKey", "none"}})["result"], json::object());
+}
+
+TEST_F(SettingsApiTest, TurnsClipboardSharingOffAndOn) {
+    EXPECT_EQ(call("settings.set", {{"shareClipboard", false}})["result"], json::object());
+    EXPECT_EQ((*saved)["share_clipboard"], false);
+    EXPECT_EQ(call("settings.get")["result"]["shareClipboard"], false);
+    EXPECT_EQ(call("settings.set", {{"shareClipboard", "no"}})["error"]["code"], -32602);
 }

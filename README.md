@@ -79,7 +79,7 @@ To make the installers, see [docs/release.md](docs/release.md).
 Requirements: CMake 3.25+, [vcpkg](https://vcpkg.io) (`VCPKG_ROOT` set), and
 MSVC (Visual Studio 2022+ C++ tools) on Windows or GCC 13+/Clang 17+ with Ninja
 on Linux. On Linux also install the input injection libraries:
-`sudo apt install pkg-config libei-dev libportal-dev` (the tests also need
+`sudo apt install pkg-config libei-dev libglib2.0-dev` (the tests also need
 `dbus-daemon`, which Ubuntu Desktop includes).
 
 The first configure builds the dependencies, including OpenSSL for the encrypted

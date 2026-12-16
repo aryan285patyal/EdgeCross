@@ -157,3 +157,9 @@ TEST(LinkSettings, RefusesSettingsOutsideTheirLimits) {
 TEST(LockKey, NamesGoBothWays) {
     for (const std::string_view name : lock_key_names) EXPECT_EQ(lock_key_name(parse_lock_key(name)), name);
 }
+
+TEST(LinkSettings, ClipboardSharingIsOnUnlessTurnedOff) {
+    EXPECT_TRUE(parse_link_settings("{}", "Desk").share_clipboard);
+    EXPECT_FALSE(parse_link_settings(R"({"share_clipboard": false})", "Desk").share_clipboard);
+    EXPECT_THROW((void)parse_link_settings(R"({"share_clipboard": "off"})", "Desk"), std::invalid_argument);
+}
